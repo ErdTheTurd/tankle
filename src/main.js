@@ -52,6 +52,8 @@ let last = performance.now();
 let acc = 0;
 let classSig = '';
 let deathShown = false;
+let statsOpen = false;
+let statsLatch = 0;
 let lastLife = { score: 0, level: 1, time: 0 };
 let focusHold = null;
 const deco = makeDeco();
@@ -261,6 +263,7 @@ canvas.addEventListener(
     else if (id === 'auto') input.autoFire = !input.autoFire;
     else if (id === 'spin') input.autoSpin = !input.autoSpin;
     else if (id === 'pause') input.queuePause();
+    else if (id === 'stats-toggle') statsOpen = !statsOpen;
   },
   true,
 );
@@ -399,6 +402,14 @@ function syncDeath(self) {
   document.getElementById('d-score').textContent = String(lastLife.score);
   document.getElementById('d-level').textContent = String(lastLife.level);
   document.getElementById('d-time').textContent = clock(lastLife.time);
+  const ob = (world && world.obituaries && world.obituaries.get(mySid))
+    || (mirror && mirror.obit && mirror.obit.get(mySid));
+  const killerEl = document.getElementById('d-killer');
+  if (ob && ob.killer) {
+    killerEl.textContent = ob.tank ? 'Killed by ' + ob.killer + ' · ' + ob.tank : 'Killed by ' + ob.killer;
+  } else {
+    killerEl.textContent = 'Killed by the field';
+  }
   deathEl.hidden = false;
   classEl.hidden = true;
 }
@@ -476,6 +487,11 @@ function loop(now) {
   }
 
   if (self) focusHold = self;
+  if (self && cam.w < 980 && self.points > statsLatch) {
+    statsOpen = true;
+    statsLatch = self.points;
+  }
+  if (self && self.points === 0) statsLatch = 0;
   updateCamera(cam, self || focusHold, dt, reduce);
   render(ctx, view, cam, dt, {
     self,
@@ -485,6 +501,8 @@ function loop(now) {
     autoFire: input.autoFire,
     autoSpin: input.autoSpin,
     touch: input.touchMode || cam.w < 820,
+    statsOpen,
+    lobby: !lobbyEl.hidden,
   });
   syncClass(self);
   syncDeath(self);

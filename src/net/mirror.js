@@ -29,6 +29,7 @@ export class Mirror {
     this.width = 12000;
     this.height = 12000;
     this.phase = 'lobby';
+    this.obit = new Map();
     this.view = {
       tanks: [],
       bullets: [],
@@ -65,6 +66,10 @@ export class Mirror {
     if (msg.mode) this.mode = msg.mode;
     this.teamScore = [msg.red | 0, msg.blue | 0];
     if (msg.phase) this.phase = msg.phase;
+    const ob = msg.ob || [];
+    for (let i = 0; i < ob.length; i++) {
+      this.obit.set(ob[i][0], { killer: ob[i][1] || 'the field', tank: ob[i][2] || '' });
+    }
     const tanks = new Map();
     const list = msg.k || [];
     for (let i = 0; i < list.length; i++) tanks.set(list[i][0], list[i]);

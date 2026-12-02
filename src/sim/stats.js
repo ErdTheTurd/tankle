@@ -3,7 +3,9 @@ import { MAX_LEVEL, STAT_CAP } from '../config.js';
 
 export function xpNeeded(level) {
   if (level >= MAX_LEVEL) return Infinity;
-  return Math.round(18 * Math.pow(level, 1.32));
+  // The first few levels are a quick on-ramp. After that the climb to 15 takes minutes.
+  if (level <= 5) return 64 + level * 34;
+  return Math.round(42 * Math.pow(level, 1.24));
 }
 
 export function maxHealth(tank) {

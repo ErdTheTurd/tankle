@@ -31,15 +31,16 @@ import {
 } from './stats.js';
 
 const QUOTA = [
-  { key: 'square', kind: 'square', n: 700, nest: false },
-  { key: 'triangle', kind: 'triangle', n: 250, nest: false },
-  { key: 'pentagon', kind: 'pentagon', n: 40, nest: false },
-  { key: 'nest', kind: 'pentagon', n: 54, nest: true },
-  { key: 'alpha', kind: 'alpha', n: 6, nest: true },
+  { key: 'square', kind: 'square', n: 1280, nest: false },
+  { key: 'triangle', kind: 'triangle', n: 460, nest: false },
+  { key: 'pentagon', kind: 'pentagon', n: 70, nest: false },
+  { key: 'nest', kind: 'pentagon', n: 92, nest: true },
+  { key: 'alpha', kind: 'alpha', n: 9, nest: true },
   { key: 'crag', kind: 'crag', n: 1, nest: true },
 ];
 
-const OPENING_LEVELS = [1, 1, 2, 3, 5, 8, 11, 14, 18, 22, 27, 32, 37, 41];
+/** Mostly fresh tanks, a few mid ones, nobody already maxed. */
+const OPENING_LEVELS = [1, 1, 1, 2, 2, 3, 4, 5, 7, 8, 11, 13, 16, 18];
 
 export function createWorld(mode, opts) {
   const world = {
@@ -60,6 +61,8 @@ export function createWorld(mode, opts) {
     pending: [],
     teams: new Map(),
     waiting: new Set(),
+    obituaries: new Map(),
+    obitList: [],
     humanSlots: 1,
     teamScore: [0, 0],
     namesUsed: new Set(),
@@ -352,6 +355,7 @@ export function spawnHuman(world, sid, name, team) {
   tank.aim = Math.random() * Math.PI * 2;
   tank.angle = tank.aim;
   world.tanks.push(tank);
+  welcomePad(world, tank.x, tank.y);
   return tank;
 }
 
@@ -378,6 +382,7 @@ export function removeHuman(world, sid) {
 }
 
 export function respawnHuman(world, sid, name) {
+  world.obituaries.delete(sid);
   if (playerBySid(world, sid)) return playerBySid(world, sid);
   const team = world.teams.get(sid);
   return spawnHuman(world, sid, name, team == null ? -1 : team);
@@ -397,7 +402,7 @@ function spawnBot(world, level) {
     tank.team = reds <= blues ? TEAM_RED : TEAM_BLUE;
     tank.color = tank.team === TEAM_RED ? 1 : 0;
   }
-  const nearNest = level >= 22;
+  const nearNest = level >= 16;
   const p = farPoint(world, nearNest, tank.team, false);
   tank.x = p.x;
   tank.y = p.y;
@@ -442,7 +447,7 @@ export function syncBotCount(world) {
   guard = 0;
   while (countBots(world) < target && guard++ < 20) {
     const roll = Math.random();
-    const level = roll < 0.45 ? 1 + ((Math.random() * 6) | 0) : roll < 0.78 ? 10 + ((Math.random() * 12) | 0) : 24 + ((Math.random() * 14) | 0);
+    const level = roll < 0.62 ? 1 + ((Math.random() * 5) | 0) : roll < 0.88 ? 6 + ((Math.random() * 8) | 0) : 14 + ((Math.random() * 8) | 0);
     spawnBot(world, level);
   }
 }
@@ -677,7 +682,7 @@ function moveDrones(world, dt) {
       const o = tanks[t];
       if (!o.alive || o.id === owner.id || o.protect > 0) continue;
       if (owner.team >= 0 && owner.team === o.team) continue;
-      if (o.bot && owner.bot && o.level <= owner.level - 8 && o.id !== owner.lastHit) continue;
+      if (o.level <= owner.level - 5 && o.id !== owner.lastHit) continue;
       const dd = (o.x - owner.x) ** 2 + (o.y - owner.y) ** 2;
       if (dd > 900 * 900) continue;
       const dd2 = (o.x - d.x) ** 2 + (o.y - d.y) ** 2;
@@ -702,6 +707,8 @@ function moveDrones(world, dt) {
 
 function award(world, tank, amount, x, y) {
   if (!tank || !tank.alive || amount <= 0) return;
+  // Bots farm for themselves, but they should not lap a new player in the first minutes.
+  if (tank.bot) amount = Math.max(1, Math.round(amount * 0.1));
   tank.xp += amount;
   tank.score += amount;
   if (tank.team === TEAM_RED) world.teamScore[0] += amount;
@@ -730,10 +737,20 @@ function damage(world, target, amount, attacker) {
   }
   target.hp -= amount;
   target.flash = 0.1;
-  if ((target.kind === 'tank' || target.kind === 'shape') && owner) {
+  if (target.kind === 'tank') {
+    if (owner) {
+      target.lastHit = owner.id;
+      target.lastHitAt = world.time;
+      target.killerName = owner.name;
+      target.killerCls = (CLASSES[owner.cls] && CLASSES[owner.cls].name) || 'Pebble';
+    } else if (attacker && attacker.kind === 'shape') {
+      target.killerName = 'a ' + attacker.form;
+      target.killerCls = '';
+    }
+    target.regenDelay = 2.4;
+  } else if (target.kind === 'shape' && owner) {
     target.lastHit = owner.id;
     target.lastHitAt = world.time;
-    if (target.kind === 'tank') target.regenDelay = 2.4;
   }
 }
 
@@ -793,7 +810,17 @@ function resolveDeaths(world) {
       if (bounty) pushEvent(world, 'bounty', t.x, t.y, 1, killer.id);
     }
     pushEvent(world, 'die', t.x, t.y, t.id, t.bot ? 1 : 0);
-    if (!t.bot && t.sid) world.waiting.add(t.sid);
+    if (!t.bot && t.sid) {
+      world.waiting.add(t.sid);
+      const note = {
+        sid: t.sid,
+        killer: t.killerName || 'the field',
+        tank: t.killerCls || '',
+      };
+      world.obituaries.set(t.sid, note);
+      world.obitList.push(note);
+      if (world.obitList.length > 12) world.obitList.shift();
+    }
     clearMinions(world, t);
     if (t.bot) world.namesUsed.delete(t.name.replace(/ \[BOT\]$/, ''));
   }
@@ -804,15 +831,47 @@ function queueShape(world, kind, nest, delay) {
 }
 
 function seedShapes(world) {
+  const cx = world.width * 0.5;
+  const cy = world.height * 0.5;
+  // Pastures: small clumps of squares and triangles outside the nest.
+  for (let c = 0; c < 56; c++) {
+    const ang = Math.random() * Math.PI * 2;
+    const rad = NEST_R + 360 + Math.random() * (world.width * 0.42 - NEST_R);
+    const px = Math.max(220, Math.min(world.width - 220, cx + Math.cos(ang) * rad));
+    const py = Math.max(220, Math.min(world.height - 220, cy + Math.sin(ang) * rad));
+    const n = 6 + ((Math.random() * 3) | 0);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 24 + Math.random() * 150;
+      spawnShape(world, i < n - 2 ? 'square' : 'triangle', false, {
+        x: px + Math.cos(a) * d,
+        y: py + Math.sin(a) * d,
+      });
+    }
+  }
+  const counts = tallyShapes(world);
   for (let q = 0; q < QUOTA.length; q++) {
-    for (let i = 0; i < QUOTA[q].n; i++) spawnShape(world, QUOTA[q].kind, QUOTA[q].nest);
+    const spec = QUOTA[q];
+    const have = counts[spec.key] || 0;
+    for (let i = have; i < spec.n; i++) spawnShape(world, spec.kind, spec.nest);
   }
 }
 
-function spawnShape(world, kind, nest) {
+function welcomePad(world, x, y) {
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * Math.PI * 2;
+    const d = 110 + (i % 4) * 55 + Math.random() * 36;
+    spawnShape(world, i % 4 === 3 ? 'triangle' : 'square', false, {
+      x: x + Math.cos(a) * d,
+      y: y + Math.sin(a) * d,
+    });
+  }
+}
+
+function spawnShape(world, kind, nest, at) {
   const def = SHAPES[kind];
   if (!def) return;
-  const p = placeShape(world, kind, nest);
+  const p = at || placeShape(world, kind, nest);
   const s = {
     id: nid(world),
     kind: 'shape',
@@ -867,7 +926,7 @@ function placeShape(world, kind, nest) {
   return { x: cx + (nest ? 0 : NEST_R), y: cy };
 }
 
-function maintainShapes(world) {
+function tallyShapes(world) {
   const counts = { square: 0, triangle: 0, pentagon: 0, nest: 0, alpha: 0, crag: 0 };
   const shapes = world.shapes;
   for (let i = 0; i < shapes.length; i++) {
@@ -877,6 +936,11 @@ function maintainShapes(world) {
     else if (s.form === 'pentagon') counts.pentagon++;
     else counts[s.form]++;
   }
+  return counts;
+}
+
+function maintainShapes(world) {
+  const counts = tallyShapes(world);
   const pending = world.pending;
   for (let i = 0; i < pending.length; i++) {
     const p = pending[i];

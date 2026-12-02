@@ -501,15 +501,16 @@ function stepFx(ctx, cam, dt, reduce) {
 function hudLayout(w, h) {
   const short = h < 500;
   const phone = w < 720;
-  const levelH = short ? 22 : 26;
+  const narrow = w < 980;
+  const levelH = short ? 22 : 28;
   const toggleH = short ? 30 : 34;
   const levelY = h - levelH - (short ? 8 : 12);
   const toggleY = levelY - toggleH - 6;
-  const rowH = short ? 23 : phone ? 32 : 30;
+  const rowH = short ? 22 : phone ? 30 : 32;
   const statsBottom = toggleY - 6;
   const statsTop = statsBottom - rowH * 8;
-  const panelW = Math.min(short ? 236 : phone ? 268 : 340, w - 20);
-  return { short, phone, levelH, levelY, toggleH, toggleY, rowH, statsTop, statsBottom, panelW };
+  const panelW = Math.min(short ? 228 : phone ? 250 : 360, w - 20);
+  return { short, phone, narrow, levelH, levelY, toggleH, toggleY, rowH, statsTop, statsBottom, panelW };
 }
 
 function drawHud(ctx, view, cam, ui) {
@@ -522,10 +523,10 @@ function drawHud(ctx, view, cam, ui) {
   drawLeader(ctx, view, ui, w);
   drawMinimap(ctx, view, ui, L, w, h);
   drawLevel(ctx, self, L, w, buttons);
-  if (self) drawStats(ctx, self, L, buttons);
+  if (self) drawStats(ctx, self, L, buttons, ui);
   drawToggles(ctx, ui, L, w, buttons);
   if (ui.touch || L.phone) {
-    const b = { id: 'pause', x: 12, y: 12, w: 64, h: 36 };
+    const b = { id: 'pause', x: 12, y: ui.lobby && L.narrow ? 58 : 12, w: 64, h: 34 };
     buttons.push(b);
     chip(ctx, b.x, b.y, b.w, b.h, 'Pause');
   }
@@ -591,7 +592,7 @@ function drawLevel(ctx, self, L, w, buttons) {
   ctx.lineWidth = 2.5;
   roundRect(ctx, x, y, bw, bh, 6);
   ctx.stroke();
-  ctx.font = '600 14px Fredoka, sans-serif';
+  ctx.font = L.short ? '600 14px Fredoka, sans-serif' : '600 16px Fredoka, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   ctx.fillStyle = PAL.ink;
@@ -607,7 +608,7 @@ function drawLevel(ctx, self, L, w, buttons) {
   buttons.push({ id: 'level', x, y, w: bw, h: bh });
 }
 
-function drawStats(ctx, self, L, buttons) {
+function drawStats(ctx, self, L, buttons, ui) {
   const rowH = L.rowH;
   const rows = 8;
   const panelW = L.panelW;
@@ -615,6 +616,18 @@ function drawStats(ctx, self, L, buttons) {
   const top = L.statsTop;
   const short = L.short;
   const phone = L.phone;
+  if (L.narrow && !ui.statsOpen) {
+    const label = self.points > 0 ? self.points + ' pts' : 'Stats';
+    const tab = { id: 'stats-toggle', x: 10, y: L.toggleY, w: 92, h: L.toggleH };
+    buttons.push(tab);
+    chip(ctx, tab.x, tab.y, tab.w, tab.h, label);
+    return;
+  }
+  if (L.narrow) {
+    const tab = { id: 'stats-toggle', x: 10, y: top - 36, w: 72, h: 28 };
+    buttons.push(tab);
+    chip(ctx, tab.x, tab.y, tab.w, tab.h, 'Hide');
+  }
   ctx.fillStyle = 'rgba(247,241,230,0.92)';
   ctx.strokeStyle = PAL.ink;
   ctx.lineWidth = 2.5;
@@ -623,8 +636,8 @@ function drawStats(ctx, self, L, buttons) {
   ctx.stroke();
   for (let i = 0; i < rows; i++) {
     const y = top + i * rowH;
-    const label = short || panelW < 280 ? STATS[i].short : STATS[i].name;
-    ctx.font = '600 13px Fredoka, sans-serif';
+    const label = short || panelW < 300 ? STATS[i].short : STATS[i].name;
+    ctx.font = L.narrow ? '600 13px Fredoka, sans-serif' : '600 16px Fredoka, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = PAL.ink;
@@ -675,47 +688,51 @@ function drawLeader(ctx, view, ui, w) {
   board.length = 0;
   for (let i = 0; i < tanks.length; i++) board.push(tanks[i]);
   board.sort((a, b) => b.score - a.score || a.id - b.id);
-  if (ui.selfId && !board.slice(0, 7).some((t) => t.id === ui.selfId)) {
+  const keep = w < 980 ? 4 : 7;
+  if (ui.selfId && !board.slice(0, keep).some((t) => t.id === ui.selfId)) {
     const me = board.find((t) => t.id === ui.selfId);
     if (me) {
-      const top = board.filter((t) => t.id !== ui.selfId).slice(0, 7);
+      const top = board.filter((t) => t.id !== ui.selfId).slice(0, keep);
       board.length = 0;
       for (let i = 0; i < top.length; i++) board.push(top[i]);
       board.push(me);
     }
   }
-  const n = Math.min(8, board.length);
-  const panelW = Math.min(230, w * 0.42);
-  const x = w - panelW - 12;
-  const y = 12;
-  const rowH = 20;
-  const height = 28 + n * rowH;
+  const narrow = w < 980;
+  const n = Math.min(narrow ? 5 : 8, board.length);
+  const panelW = Math.min(narrow ? 168 : 250, w * 0.46);
+  const x = w - panelW - 10;
+  const y = ui.lobby && narrow ? 58 : 10;
+  const rowH = narrow ? 16 : 23;
+  const head = narrow ? 14 : 18;
+  const height = head + 16 + n * rowH;
   ctx.fillStyle = 'rgba(247,241,230,0.92)';
   ctx.strokeStyle = PAL.ink;
   ctx.lineWidth = 2.5;
   roundRect(ctx, x, y, panelW, height, 8);
   ctx.fill();
   ctx.stroke();
-  ctx.font = '700 14px Fredoka, sans-serif';
+  ctx.font = narrow ? '700 13px Fredoka, sans-serif' : '700 17px Fredoka, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = PAL.ink;
-  ctx.fillText(view && view.mode === 'team' ? 'Teams' : 'Field', x + 10, y + 16);
+  ctx.fillText(view && view.mode === 'team' ? 'Teams' : 'Field', x + 10, y + head);
   if (view && view.mode === 'team') {
-    ctx.font = '600 12px Fredoka, sans-serif';
+    ctx.font = narrow ? '600 11px Fredoka, sans-serif' : '600 13px Fredoka, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillStyle = COLORS[1];
-    ctx.fillText(String((view.teamScore && view.teamScore[0]) || 0 | 0), x + panelW - 70, y + 16);
+    ctx.fillText(String((view.teamScore && view.teamScore[0]) | 0), x + panelW - (narrow ? 36 : 56), y + head);
     ctx.fillStyle = COLORS[0];
-    ctx.fillText(String((view.teamScore && view.teamScore[1]) || 0 | 0), x + panelW - 12, y + 16);
+    ctx.fillText(String((view.teamScore && view.teamScore[1]) | 0), x + panelW - 8, y + head);
   }
-  ctx.font = '600 13px Fredoka, sans-serif';
+  ctx.font = narrow ? '600 12px Fredoka, sans-serif' : '600 15px Fredoka, sans-serif';
   for (let i = 0; i < n; i++) {
     const t = board[i];
-    const ry = y + 30 + i * rowH;
+    const ry = y + head + 16 + i * rowH;
     if (t.id === ui.selfId) {
       ctx.fillStyle = '#e7d7b4';
-      ctx.fillRect(x + 4, ry - 9, panelW - 8, 18);
+      const mark = narrow ? 14 : 18;
+      ctx.fillRect(x + 4, ry - mark / 2, panelW - 8, mark);
     }
     ctx.textAlign = 'left';
     ctx.fillStyle = COLORS[t.color] || PAL.ink;
@@ -731,9 +748,9 @@ function drawLeader(ctx, view, ui, w) {
 
 function drawMinimap(ctx, view, ui, L, w, h) {
   const portrait = h > w && w < 720;
-  const size = portrait ? 108 : L.short ? 96 : h < 760 ? 118 : 146;
+  const size = portrait ? 92 : L.narrow ? 86 : L.short ? 100 : 150;
   const x = w - size - 10;
-  const y = portrait ? 214 : L.toggleY - size - 8;
+  const y = portrait ? (ui.lobby ? 200 : 164) : L.toggleY - size - 8;
   ctx.fillStyle = PAL.paperDeep;
   ctx.strokeStyle = PAL.ink;
   ctx.lineWidth = 2.5;

@@ -173,6 +173,9 @@ export function buildSnapshot(world, opts) {
   }
   const dead = [];
   if (world.waiting) for (const sid of world.waiting) dead.push(sid);
+  const ob = [];
+  const notes = world.obitList || [];
+  for (let i = 0; i < notes.length; i++) ob.push([notes[i].sid, notes[i].killer, notes[i].tank]);
   return {
     v: 1,
     t: world.tick,
@@ -192,6 +195,7 @@ export function buildSnapshot(world, opts) {
     o,
     ev,
     dead,
+    ob,
     nextId: Math.max(world.nextId, maxId + 1),
   };
 }
@@ -370,6 +374,12 @@ export function restoreWorld(msg) {
   }
   const dead = msg.dead || [];
   for (let i = 0; i < dead.length; i++) world.waiting.add(dead[i]);
+  const ob = msg.ob || [];
+  for (let i = 0; i < ob.length; i++) {
+    const note = { sid: ob[i][0], killer: ob[i][1] || 'the field', tank: ob[i][2] || '' };
+    world.obituaries.set(note.sid, note);
+    world.obitList.push(note);
+  }
   world.maintainT = 0;
   return world;
 }

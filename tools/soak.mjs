@@ -17,9 +17,9 @@ const BUILD = [6, 5, 4, 3, 1, 7, 0, 2];
 let spentCursor = 0;
 let classPicked = false;
 let nan = 0;
-const logAt = new Set([10, 20, 40, 60, 90, 120, 180]);
+const logAt = new Set([15, 30, 45, 90, 180, 240, 300]);
 
-for (let sec = 0; sec <= 180; sec++) {
+for (let sec = 0; sec <= 320; sec++) {
   for (let i = 0; i < 60; i++) {
     const me = playerBySid(world, 'local');
     if (!me) break;
@@ -96,10 +96,10 @@ if (!classPicked) errors.push('never took a class');
 if (nan) errors.push(`${nan} non-finite frames`);
 if (bots.length < 8) errors.push(`only ${bots.length} bots`);
 if (!bots.some((b) => b.level >= 8)) errors.push('no bot leveled into the mid band');
-if (world.shapes.length < 800) errors.push(`shape count low: ${world.shapes.length}`);
-const hi = bots.filter((b) => b.level >= 30).length;
-const lo = bots.filter((b) => b.level <= 8).length;
-console.log(`spread low<=8:${lo} high>=30:${hi}`);
+if (world.shapes.length < 1400) errors.push(`shape count low: ${world.shapes.length}`);
+const hi = bots.filter((b) => b.level >= 12).length;
+const lo = bots.filter((b) => b.level <= 6).length;
+console.log(`spread low<=6:${lo} high>=12:${hi}`);
 if (hi && lo) console.log('level spread ok');
 else errors.push('bot levels collapsed to one band');
 if (errors.length) {

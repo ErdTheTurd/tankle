@@ -103,18 +103,19 @@ function sameSide(a, b) {
 
 function retaliating(world, bot, other) {
   if (other.id !== bot.lastHit || world.time - bot.lastHitAt > 5) return false;
-  const farBelow = other.level <= bot.level - 6 || (other.level < 12 && bot.level >= 18);
+  const farBelow = other.level <= bot.level - 4 || (other.level <= 8 && bot.level >= 12);
   if (!farBelow) return true;
-  return dist2(bot.x, bot.y, other.x, other.y) < 420 * 420;
+  return dist2(bot.x, bot.y, other.x, other.y) < 260 * 260;
 }
 
 function worthFighting(world, bot, other) {
   if (!other.alive || other.id === bot.id || other.protect > 0) return false;
   if (sameSide(bot, other)) return false;
   if (retaliating(world, bot, other)) return true;
-  if (other.level <= bot.level - 6) return false;
-  if (other.level < 12 && bot.level >= 18) return false;
-  if (bot.level <= other.level - 12 && bot.hp < bot.maxHp * 0.85) return false;
+  // Leave a much weaker tank alone, including a player who just rolled out.
+  if (other.level <= bot.level - 4) return false;
+  if (other.level <= 8 && bot.level >= 12) return false;
+  if (bot.level <= other.level - 8 && bot.hp < bot.maxHp * 0.85) return false;
   return true;
 }
 
@@ -160,10 +161,9 @@ export function plan(world, bot) {
   }
 
   const payback = threat && retaliating(world, bot, threat);
-  const peer = threat && threat.level >= bot.level - 1;
-  const aggressive = bot.persona === 'hunt' || bot.persona === 'snipe' || bot.persona === 'ram';
-  const reach = bot.level >= 20 ? 1200 * 1200 : bot.level < 11 ? 300 * 300 : 720 * 720;
-  const chase = threat && (payback || threatD < 460 * 460 || (peer && aggressive && threatD < reach) || (bot.level >= 20 && threatD < reach));
+  const peer = threat && threat.level >= bot.level - 2;
+  const reach = bot.level >= 18 ? 880 * 880 : 240 * 240;
+  const chase = threat && ((payback && threatD < 340 * 340) || (peer && threatD < reach));
   if (chase) {
     ai.mode = 'hunt';
     const d = Math.sqrt(threatD) || 1;
@@ -287,7 +287,7 @@ export function steer(world, bot, dt) {
     ay = ai.ty - bot.y;
     const homeDx = bot.x - bot.homeX;
     const homeDy = bot.y - bot.homeY;
-    const leash = bot.level >= 22 ? 2400 : bot.level >= 12 ? 1600 : 1100;
+    const leash = bot.level >= 16 ? 2200 : bot.level >= 10 ? 1400 : 900;
     const hd = Math.hypot(homeDx, homeDy);
     if (hd > leash && ai.mode !== 'hunt') {
       ax -= homeDx * 0.8;

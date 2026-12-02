@@ -54,11 +54,11 @@ export const PAL = {
 };
 
 export const SHAPES = {
-  square: { sides: 4, r: 24, hp: 13, xp: 16, body: 8, hard: 6, spin: 0.35 },
-  triangle: { sides: 3, r: 28, hp: 28, xp: 36, body: 14, hard: 10, spin: 0.45 },
-  pentagon: { sides: 5, r: 42, hp: 84, xp: 150, body: 22, hard: 16, spin: 0.22 },
-  alpha: { sides: 5, r: 74, hp: 460, xp: 900, body: 32, hard: 26, spin: 0.14 },
-  crag: { sides: 8, r: 132, hp: 3200, xp: 5000, body: 46, hard: 36, spin: 0.07 },
+  square: { sides: 4, r: 24, hp: 7, xp: 18, body: 6, hard: 4, spin: 0.35 },
+  triangle: { sides: 3, r: 28, hp: 22, xp: 46, body: 12, hard: 8, spin: 0.45 },
+  pentagon: { sides: 5, r: 42, hp: 78, xp: 160, body: 20, hard: 14, spin: 0.22 },
+  alpha: { sides: 5, r: 74, hp: 420, xp: 820, body: 30, hard: 24, spin: 0.14 },
+  crag: { sides: 8, r: 132, hp: 3000, xp: 4600, body: 44, hard: 34, spin: 0.07 },
 };
 
 export const SHAPE_COLOR = {
