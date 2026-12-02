@@ -26,7 +26,7 @@ If the live room cannot be reached, Tankle says so and starts a solo match again
 
 ## Rooms
 
-Multiplayer uses Supabase Realtime broadcast and presence on the shared project, channel prefix `tankle:` only (`tankle:room:ffa:<id>` and `tankle:room:team:<id>`). The oldest player in the room runs the simulation. No tables, auth, or other project settings are used.
+Multiplayer uses Supabase Realtime broadcast and presence on the shared project, channel prefix `tankle:` only (`tankle:room:ffa:<id>` and `tankle:room:team:<id>`). The player who has been host stays host while they are in the room; if they leave, the oldest remaining presence takes over. No tables, auth, or other project settings are used. Broadcasts are not authenticated by the server, so someone in the room can forge another seat's messages. That is a limit of using public Realtime without extra project setup.
 
 ## GitHub Pages
 

@@ -14,6 +14,13 @@ function wrap(d) {
   return d;
 }
 
+function stripRaw(raw, gone) {
+  if (!raw) return;
+  if (raw.k) raw.k = raw.k.filter((row) => !gone.has(row[22]));
+  if (raw.dead) raw.dead = raw.dead.filter((sid) => !gone.has(sid));
+  if (raw.ob) raw.ob = raw.ob.filter((row) => !gone.has(row[0]));
+}
+
 /**
  * Clients draw the newest snapshot's entity set and only interpolate positions.
  * Keeping ghosts from older frames is what makes tanks blink.
@@ -56,7 +63,9 @@ export class Mirror {
       for (const [id, row] of frame.tanks) {
         if (gone.has(row[22])) frame.tanks.delete(id);
       }
+      stripRaw(frame.raw, gone);
     }
+    stripRaw(this.checkpoint, gone);
   }
 
   apply(msg, now) {
@@ -70,6 +79,7 @@ export class Mirror {
     for (let i = 0; i < ob.length; i++) {
       this.obit.set(ob[i][0], { killer: ob[i][1] || 'the field', tank: ob[i][2] || '' });
     }
+    if (msg.full) this.checkpoint = msg;
     const tanks = new Map();
     const list = msg.k || [];
     for (let i = 0; i < list.length; i++) tanks.set(list[i][0], list[i]);
@@ -105,9 +115,9 @@ export class Mirror {
   }
 
   toWorld() {
-    const last = this.frames[this.frames.length - 1];
-    if (!last) return null;
-    return restoreWorld(last.raw);
+    const raw = this.checkpoint || (this.frames.length ? this.frames[this.frames.length - 1].raw : null);
+    if (!raw) return null;
+    return restoreWorld(raw);
   }
 
   localRow(frame) {

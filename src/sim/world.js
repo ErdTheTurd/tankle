@@ -148,7 +148,9 @@ function pushEvent(world, type, x, y, a, b) {
   e.a = a || 0;
   e.b = b || 0;
   world.events.push(e);
-  world.netEvents.push(e);
+  if (world.shareEvents) {
+    world.netEvents.push({ type: e.type, x: e.x, y: e.y, a: e.a, b: e.b });
+  }
 }
 
 export function drainEvents(world) {

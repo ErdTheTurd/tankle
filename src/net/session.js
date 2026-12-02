@@ -20,7 +20,8 @@ function sidOf() {
   return Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('');
 }
 
-function elect(present) {
+function elect(present, incumbent) {
+  if (incumbent && present.has(incumbent)) return incumbent;
   let best = null;
   for (const m of present.values()) {
     if (!best || m.joinedAt < best.joinedAt || (m.joinedAt === best.joinedAt && m.sid < best.sid)) best = m;
@@ -131,10 +132,19 @@ export class RoomSession {
   }
 
   wire(ch) {
-    ch.on('broadcast', { event: 'snap' }, ({ payload }) => this.onSnap(payload));
-    ch.on('broadcast', { event: 'in' }, ({ payload }) => this.onInput(payload));
-    ch.on('broadcast', { event: 'act' }, ({ payload }) => this.onAction(payload));
-    ch.on('broadcast', { event: 'lobby' }, ({ payload }) => this.onLobbyMsg(payload));
+    const live = () => this.channel === ch;
+    ch.on('broadcast', { event: 'snap' }, ({ payload }) => {
+      if (live()) this.onSnap(payload);
+    });
+    ch.on('broadcast', { event: 'in' }, ({ payload }) => {
+      if (live()) this.onInput(payload);
+    });
+    ch.on('broadcast', { event: 'act' }, ({ payload }) => {
+      if (live()) this.onAction(payload);
+    });
+    ch.on('broadcast', { event: 'lobby' }, ({ payload }) => {
+      if (live()) this.onLobbyMsg(payload);
+    });
     let resolve = () => {};
     const first = new Promise((res) => {
       resolve = res;
@@ -162,7 +172,7 @@ export class RoomSession {
     for (const id of this.present.keys()) if (!next.has(id)) left.push(id);
     const prev = this.hostSid;
     this.present = next;
-    this.hostSid = elect(next);
+    this.hostSid = elect(next, prev);
     if (joined.length) this.forceFull = true;
     if (joined.length || left.length || prev !== this.hostSid) {
       this.onPresence({ joined, left, hostSid: this.hostSid, present: next });
@@ -181,7 +191,7 @@ export class RoomSession {
   }
 
   onInput(msg) {
-    if (!this.isHost || !msg || typeof msg.s !== 'string') return;
+    if (!this.isHost || !msg || typeof msg.s !== 'string' || !this.present.has(msg.s)) return;
     const ax = clamp(msg.ax);
     const ay = clamp(msg.ay);
     this.dirs.set(msg.s, {
@@ -197,7 +207,7 @@ export class RoomSession {
   }
 
   onAction(msg) {
-    if (!msg || typeof msg.s !== 'string') return;
+    if (!msg || typeof msg.s !== 'string' || !this.present.has(msg.s)) return;
     if (msg.a === 'start') {
       if (this.isHost) this.markPlaying();
       return;

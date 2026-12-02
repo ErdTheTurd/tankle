@@ -58,7 +58,15 @@ let lastLife = { score: 0, level: 1, time: 0 };
 let focusHold = null;
 const deco = makeDeco();
 
-nickEl.value = localStorage.getItem('tankle:nick') || '';
+function readStoredNick() {
+  try {
+    return localStorage.getItem('tankle:nick') || '';
+  } catch {
+    return '';
+  }
+}
+
+nickEl.value = readStoredNick();
 if (q.get('nick')) nickEl.value = q.get('nick').slice(0, 16);
 
 function resize() {
@@ -77,7 +85,11 @@ addEventListener('resize', resize);
 function nick() {
   const raw = (nickEl.value || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 16);
   const name = raw || 'Guest';
-  localStorage.setItem('tankle:nick', name);
+  try {
+    localStorage.setItem('tankle:nick', name);
+  } catch {
+    /* Private browsing can block storage; the name still applies to this run. */
+  }
   return name;
 }
 
@@ -150,10 +162,9 @@ function ensureHost(fresh) {
   if (!world) {
     const restored = !fresh && mirror && mirror.hasFrame() ? mirror.toWorld() : null;
     if (restored) world = restored;
-    else {
-      world = createWorld(mode);
-      spawnOpening(world);
-    }
+    else world = createWorld(mode);
+    if (!restored) spawnOpening(world);
+    world.shareEvents = true;
   }
   world.humanSlots = session.present.size || 1;
   for (const meta of session.present.values()) {
@@ -183,6 +194,7 @@ function onPresence({ left }) {
     const restored = mirror && mirror.hasFrame() ? mirror.toWorld() : null;
     world = restored || createWorld(mode);
     if (!restored) spawnOpening(world);
+    world.shareEvents = true;
   }
   netMode = 'host';
   for (let i = 0; i < left.length; i++) removeHuman(world, left[i]);
@@ -269,7 +281,7 @@ canvas.addEventListener(
 );
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') void session?.leave();
+  if (document.visibilityState === 'hidden' && session) leaveToTitle();
 });
 addEventListener('pagehide', () => {
   void session?.leave();
@@ -310,10 +322,7 @@ function applyEdges(edges, self) {
     if (netMode === 'solo' || netMode === 'host') {
     if (!world) return;
     if (edges.stat >= 0) upgradeStat(world, mySid, edges.stat);
-    if (edges.classId) {
-      upgradeClass(world, mySid, edges.classId);
-      classEl.hidden = true;
-    }
+    if (edges.classId) upgradeClass(world, mySid, edges.classId);
     if (edges.respawn) {
       const tank = respawnHuman(world, mySid, nick());
       if (tank) {
@@ -326,10 +335,7 @@ function applyEdges(edges, self) {
     }
   } else if (session) {
     if (edges.stat >= 0) session.sendAction({ a: 'stat', i: edges.stat });
-    if (edges.classId) {
-      session.sendAction({ a: 'class', id: edges.classId });
-      classEl.hidden = true;
-    }
+    if (edges.classId) session.sendAction({ a: 'class', id: edges.classId });
     if (edges.respawn) session.sendAction({ a: 'respawn' });
   }
 }
