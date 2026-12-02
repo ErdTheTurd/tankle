@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#efe6d4">
+  <title>Tankle</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/game.css">
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="sticks" hidden>
+    <div id="stick-l" class="stick"><div class="knob"></div></div>
+    <div id="stick-r" class="stick"><div class="knob"></div></div>
+  </div>
+
+  <section id="title" class="sheet">
+    <div class="card">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 86 64" aria-hidden="true">
+          <path d="M27 16c7-4 16-4 23 0 3 2 4 2 7 2h16c3 0 6 2 6 6 0 5-3 8-7 8H58c-1 8-7 15-17 16-11 1-21-5-25-14-4-9-1-16 4-18 2-1 4-1 7 0z" fill="#3c7fbe" stroke="#2a241e" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M58 27h20c2 0 3 1 3 3s-1 3-3 3H57" fill="#3c7fbe" stroke="#2a241e" stroke-width="4" stroke-linejoin="round"/>
+          <circle cx="36" cy="33" r="4" fill="#efe6d4" stroke="#2a241e" stroke-width="3"/>
+        </svg>
+        <h1>Tankle</h1>
+      </div>
+      <p class="lede">A wide arena, a short barrel, and a nest full of pentagons.</p>
+      <label class="field">
+        <span>Name</span>
+        <input id="nick" maxlength="16" autocomplete="nickname" spellcheck="false">
+      </label>
+      <div class="toggle" role="group" aria-label="Mode">
+        <button type="button" id="mode-ffa" aria-pressed="true">Individual</button>
+        <button type="button" id="mode-team" aria-pressed="false">Red vs Blue</button>
+      </div>
+      <button type="button" id="play" class="go">Roll out</button>
+      <p class="help">WASD move · mouse aim · click fire · E auto · C spin · 1–8 stats</p>
+      <p id="notice" class="notice" hidden></p>
+    </div>
+  </section>
+
+  <div id="lobby" class="banner" hidden>
+    <p id="lobby-text">Match starts in 60s</p>
+    <button type="button" id="start-now">Start now</button>
+  </div>
+
+  <section id="classes" class="sheet" hidden>
+    <div class="card wide">
+      <h2>Pick a class</h2>
+      <p id="class-blurb" class="lede">The arena keeps moving.</p>
+      <div id="class-grid" class="grid"></div>
+    </div>
+  </section>
+
+  <section id="death" class="sheet" hidden>
+    <div class="card">
+      <h2>Wrecked</h2>
+      <p id="d-killer" class="killer"></p>
+      <dl class="stats">
+        <div><dt>Score</dt><dd id="d-score">0</dd></div>
+        <div><dt>Level</dt><dd id="d-level">1</dd></div>
+        <div><dt>Time</dt><dd id="d-time">0:00</dd></div>
+      </dl>
+      <button type="button" id="again" class="go">Again</button>
+    </div>
+  </section>
+
+  <section id="paused" class="sheet" hidden>
+    <div class="card">
+      <h2>Paused</h2>
+      <button type="button" id="resume" class="go">Resume</button>
+      <button type="button" id="leave" class="ghost">Title</button>
+    </div>
+  </section>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
