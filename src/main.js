@@ -162,20 +162,34 @@ function startSolo(kind, name) {
   if (q.has('debug')) expose();
 }
 
-async function startOnline(kind, name) {
+async function startOnline(kind, name, stillWanted) {
   const roomForce = Number(q.get('room')) || 0;
   const { RoomSession } = await import('./net/session.js');
   const { Mirror } = await import('./net/mirror.js');
-  session = new RoomSession();
-  mirror = new Mirror(session.sid);
-  mySid = session.sid;
-  session.onPresence = (info) => onPresence(info);
-  session.onLobby = (msg) => onLobby(msg);
-  session.onSnapshot = (msg, now) => {
-    if (mirror) mirror.apply(msg, now);
+  const room = new RoomSession();
+  const view = new Mirror(room.sid);
+  room.onPresence = (info) => {
+    if (session === room) onPresence(info);
   };
-  await session.join(name, kind, roomForce);
-  if (session.isHost) ensureHost(true);
+  room.onLobby = (msg) => {
+    if (session === room) onLobby(msg);
+  };
+  room.onSnapshot = (msg, now) => {
+    if (session === room && mirror) mirror.apply(msg, now);
+  };
+  await room.join(name, kind, roomForce);
+  if (stillWanted && !stillWanted()) {
+    try {
+      await room.leave();
+    } catch {
+      /* already cancelled */
+    }
+    return false;
+  }
+  session = room;
+  mirror = view;
+  mySid = room.sid;
+  if (room.isHost) ensureHost(true);
   else netMode = 'client';
   screen = 'play';
   paused = false;
@@ -184,6 +198,7 @@ async function startOnline(kind, name) {
   titleEl.hidden = true;
   resetFx();
   if (q.has('debug')) expose();
+  return true;
 }
 
 function ensureHost(fresh) {
@@ -262,39 +277,58 @@ function paintLobby() {
   lobbyText.textContent = who + ' · ' + secs + 's';
 }
 
-document.getElementById('play').onclick = () => {
-  const name = nick();
-  document.getElementById('play').disabled = true;
-  const go = async () => {
-    if (link !== 'online') {
-      fellBack = false;
-      noteEl.hidden = true;
-      showNotice('');
-      startSolo(mode, name);
-      return;
-    }
+const playBtn = document.getElementById('play');
+const offlineBtn = document.getElementById('play-offline');
+let joinGen = 0;
+
+function setConnecting(on) {
+  playBtn.disabled = on;
+  playBtn.textContent = on ? 'Connecting…' : 'Roll out';
+  playBtn.setAttribute('aria-busy', on ? 'true' : 'false');
+  offlineBtn.hidden = !on;
+}
+
+async function abandonRoom() {
+  const pending = session;
+  session = null;
+  mirror = null;
+  if (pending) {
     try {
-      await startOnline(mode, name);
+      await pending.leave();
+    } catch {
+      /* The room was already gone. */
+    }
+  }
+  try {
+    const { disconnectRealtime } = await import('./net/session.js');
+    await disconnectRealtime();
+  } catch {
+    /* No client was opened. */
+  }
+}
+
+playBtn.onclick = () => {
+  const name = nick();
+  if (link !== 'online') {
+    fellBack = false;
+    noteEl.hidden = true;
+    showNotice('');
+    startSolo(mode, name);
+    return;
+  }
+  const gen = ++joinGen;
+  setConnecting(true);
+  const go = async () => {
+    try {
+      const ok = await startOnline(mode, name, () => gen === joinGen);
+      if (gen !== joinGen || !ok) return;
       fellBack = false;
       noteEl.hidden = true;
       showNotice('');
     } catch (err) {
+      if (gen !== joinGen) return;
       console.warn(err);
-      if (session) {
-        try {
-          await session.leave();
-        } catch {
-          /* The room was already gone. */
-        }
-      }
-      try {
-        const { disconnectRealtime } = await import('./net/session.js');
-        await disconnectRealtime();
-      } catch {
-        /* No client was opened. */
-      }
-      session = null;
-      mirror = null;
+      await abandonRoom();
       fellBack = true;
       const msg = 'The live room didn’t connect. This match is offline.';
       showNotice(msg);
@@ -304,8 +338,18 @@ document.getElementById('play').onclick = () => {
     }
   };
   go().finally(() => {
-    document.getElementById('play').disabled = false;
+    if (gen === joinGen) setConnecting(false);
   });
+};
+
+offlineBtn.onclick = () => {
+  joinGen += 1;
+  setConnecting(false);
+  fellBack = false;
+  noteEl.hidden = true;
+  showNotice('');
+  void abandonRoom();
+  startSolo(mode, nick());
 };
 
 document.getElementById('start-now').onclick = () => {
@@ -380,6 +424,8 @@ function leaveToTitle() {
   deathEl.hidden = true;
   pauseEl.hidden = true;
   classEl.hidden = true;
+  statsBtn.hidden = true;
+  statsBtn.blur();
   resetFx();
 }
 

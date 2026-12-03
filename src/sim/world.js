@@ -957,6 +957,22 @@ function midRingPoint(world) {
   };
 }
 
+function clearOfTank(world, tank, x, y) {
+  const gap = tank.r + 48;
+  x = Math.max(80, Math.min(world.width - 80, x));
+  y = Math.max(80, Math.min(world.height - 80, y));
+  const dx = x - tank.x;
+  const dy = y - tank.y;
+  if (dx * dx + dy * dy >= gap * gap) return { x, y };
+  const ix = world.width * 0.5 - tank.x;
+  const iy = world.height * 0.5 - tank.y;
+  const inward = Math.hypot(ix, iy) || 1;
+  return {
+    x: Math.max(80, Math.min(world.width - 80, tank.x + (ix / inward) * gap)),
+    y: Math.max(80, Math.min(world.height - 80, tank.y + (iy / inward) * gap)),
+  };
+}
+
 function nearTankPoint(world) {
   const tanks = world.tanks;
   let n = 0;
@@ -968,10 +984,7 @@ function nearTankPoint(world) {
     if (pick === 0) {
       const a = Math.random() * Math.PI * 2;
       const d = 200 + Math.random() * 700;
-      return {
-        x: Math.max(80, Math.min(world.width - 80, tanks[i].x + Math.cos(a) * d)),
-        y: Math.max(80, Math.min(world.height - 80, tanks[i].y + Math.sin(a) * d)),
-      };
+      return clearOfTank(world, tanks[i], tanks[i].x + Math.cos(a) * d, tanks[i].y + Math.sin(a) * d);
     }
     pick--;
   }
@@ -1062,14 +1075,25 @@ function reseedAroundTanks(world) {
       const kind = roll < 0.5 ? 'square' : roll < 0.82 ? 'triangle' : 'pentagon';
       const a = Math.random() * Math.PI * 2;
       const d = 320 + Math.random() * 460;
-      const x = Math.max(80, Math.min(world.width - 80, t.x + Math.cos(a) * d));
-      const y = Math.max(80, Math.min(world.height - 80, t.y + Math.sin(a) * d));
+      const spot = clearOfTank(world, t, t.x + Math.cos(a) * d, t.y + Math.sin(a) * d);
+      const x = spot.x;
+      const y = spot.y;
       if (alive > 2500) {
         let far = null;
         let farD = 0;
         for (let s = 0; s < shapes.length; s++) {
           const sh = shapes[s];
           if (!sh.alive || sh.nest || sh.form === 'alpha' || sh.form === 'crag') continue;
+          let crowded = false;
+          for (let k = 0; k < tanks.length; k++) {
+            const ox = sh.x - tanks[k].x;
+            const oy = sh.y - tanks[k].y;
+            if (ox * ox + oy * oy < 900 * 900) {
+              crowded = true;
+              break;
+            }
+          }
+          if (crowded) continue;
           const dx = sh.x - t.x;
           const dy = sh.y - t.y;
           const dd = dx * dx + dy * dy;

@@ -3,9 +3,10 @@ import { MAX_LEVEL, STAT_CAP } from '../config.js';
 
 export function xpNeeded(level) {
   if (level >= MAX_LEVEL) return Infinity;
-  // Level 5 around half a minute, level 15 around four to five minutes at a steady farm.
-  if (level <= 4) return 260 + level * 110;
-  return Math.round(660 + level * 128);
+  // Levels 3 through 8 stay gentle. The later climb still takes a few minutes.
+  if (level <= 2) return 200 + level * 70;
+  if (level <= 8) return Math.round(260 + level * 42);
+  return Math.round(700 + level * 140);
 }
 
 export function maxHealth(tank) {

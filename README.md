@@ -23,7 +23,7 @@ Open `http://localhost:8080/`. The root `index.html` uses relative paths and doe
 
 Your nickname is stored in `localStorage` under `tankle:nick`. The Online / Offline choice is stored under `tankle:link` as `online` or `offline`. Nothing else is stored. There is no chat and no account.
 
-If Online cannot reach the live room, Tankle says so and starts that match offline against bots. Choosing Offline never creates a client or a channel.
+If Online cannot reach the live room, Tankle says so and starts that match offline against bots. While it is connecting, Roll out reads Connecting… and Play offline cancels the join. Choosing Offline never creates a client or a channel.
 
 ## Rooms
 

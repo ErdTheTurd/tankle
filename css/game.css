@@ -111,6 +111,10 @@ h2 { margin: 0 0 6px; font-size: 32px; font-weight: 700; }
   font-size: 20px;
   padding: 12px;
 }
+.go[aria-busy="true"] {
+  opacity: 1;
+  cursor: default;
+}
 .ghost { width: 100%; margin-top: 8px; background: var(--paper); }
 .help, .notice { margin: 12px 0 0; color: var(--soft); font-size: 13px; }
 .notice { color: var(--ink); }

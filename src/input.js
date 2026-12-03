@@ -32,7 +32,7 @@ export function createInput(canvas) {
     L: { on: false, ox: 0, oy: 0, dx: 0, dy: 0, id: -1 },
     R: { on: false, ox: 0, oy: 0, dx: 0, dy: 0, id: -1 },
   };
-  const heldStats = new Set();
+  const heldStatKeys = new Set();
   const statQueue = [];
 
   const root = document.getElementById('sticks');
@@ -59,10 +59,10 @@ export function createInput(canvas) {
     const stat = statIndex(e);
     if (stat >= 0) {
       e.preventDefault();
-      if (!heldStats.has(stat)) {
-        heldStats.add(stat);
-        statQueue.push(stat);
-      }
+      const id = e.code || e.key;
+      if (e.repeat || heldStatKeys.has(id)) return;
+      heldStatKeys.add(id);
+      statQueue.push(stat);
       return;
     }
     if (e.repeat) return;
@@ -76,7 +76,7 @@ export function createInput(canvas) {
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
     const stat = statIndex(e);
-    if (stat >= 0) heldStats.delete(stat);
+    if (stat >= 0) heldStatKeys.delete(e.code || e.key);
   });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -142,6 +142,7 @@ export function createInput(canvas) {
   canvas.addEventListener('pointercancel', endPointer);
   window.addEventListener('blur', () => {
     keys.clear();
+    heldStatKeys.clear();
     mouse = false;
   });
 
