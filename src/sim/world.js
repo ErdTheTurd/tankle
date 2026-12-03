@@ -712,10 +712,12 @@ function refreshEconomy(world) {
   let humanLevel = 1;
   const scores = [];
   let leader = null;
+  let bounty = null;
   const tanks = world.tanks;
   for (let i = 0; i < tanks.length; i++) {
     const t = tanks[i];
     if (!t.alive) continue;
+    if (!bounty || t.score > bounty.score) bounty = t;
     if (t.bot) {
       scores.push(t.score);
       if (!leader || t.score > leader.score) leader = t;
@@ -727,11 +729,32 @@ function refreshEconomy(world) {
   scores.sort((a, b) => a - b);
   const median = scores.length ? scores[scores.length >> 1] : 0;
   const byTime = 8 + Math.floor(world.time / 22);
+  const bountyId = bounty && bounty.score > 400 ? bounty.id : 0;
+  const hunters = [];
+  if (bountyId) {
+    const cands = [];
+    for (let i = 0; i < tanks.length; i++) {
+      const t = tanks[i];
+      if (!t.alive || !t.bot || t.id === bountyId) continue;
+      if (bounty.team >= 0 && t.team === bounty.team) continue;
+      if (t.level + 5 < bounty.level) continue;
+      const persona = t.persona;
+      const style = persona === 'farm' ? 2 : persona === 'snipe' ? 1 : 0;
+      if (style === 2 && t.level < 10) continue;
+      const dx = t.x - bounty.x;
+      const dy = t.y - bounty.y;
+      cands.push({ id: t.id, style, d: dx * dx + dy * dy });
+    }
+    cands.sort((a, b) => a.d - b.d || a.style - b.style);
+    for (let i = 0; i < cands.length && hunters.length < 2; i++) hunters.push(cands[i].id);
+  }
   world.econ = {
     humanScore,
     median,
     humanLevel,
     leaderId: leader ? leader.id : 0,
+    bountyId,
+    hunters,
     cap: Math.min(45, Math.max(byTime, humanLevel + 3, 12)),
   };
 }
