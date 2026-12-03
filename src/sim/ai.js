@@ -114,40 +114,42 @@ function styleOf(bot) {
   return 'aggressive';
 }
 
+/** About half a desktop view. A tank inside this is on the bot's screen. */
+const SCREEN = 980;
+
 function nursery(bot) {
-  return bot.level <= 6 && dist2(bot.x, bot.y, bot.homeX, bot.homeY) < 1600 * 1600;
+  return bot.level <= 4 && dist2(bot.x, bot.y, bot.homeX, bot.homeY) < 1100 * 1100;
 }
 
-/** How far this bot will close and shoot. Low bots near home stay gentle. */
 function engageRange(bot) {
   const style = styleOf(bot);
-  if (nursery(bot)) return style === 'aggressive' ? 380 : 240;
-  if (style === 'aggressive') return 900;
-  if (style === 'cautious') return 680;
-  return 400;
+  if (style === 'aggressive') return SCREEN;
+  if (style === 'cautious') return 860;
+  return nursery(bot) ? 280 : 460;
 }
 
-function seekRange(bot) {
-  const style = styleOf(bot);
-  if (style === 'farmer' || nursery(bot)) return 0;
-  if (style === 'cautious') return 1200;
-  return 2200;
-}
-function retaliating(world, bot, other) {
-  if (other.id !== bot.lastHit || world.time - bot.lastHitAt > 5) return false;
+function canChase(world, bot, other) {
+  if (!other.alive || other.id === bot.id || sameSide(bot, other)) return false;
+  if (!other.bot && other.safeFrom === bot.id && world.time < (other.safeUntil || 0)) return false;
+  if (!retaliating(world, bot, other)) {
+    if (other.level < 6 && bot.level > other.level + 4) return false;
+    if (bot.level + 5 < other.level) return false;
+  }
   return true;
 }
 
 function worthFighting(world, bot, other) {
   if (!other.alive || other.id === bot.id || other.protect > 0) return false;
   if (sameSide(bot, other)) return false;
+  if (!other.bot && other.safeFrom === bot.id && world.time < (other.safeUntil || 0)) return false;
   if (retaliating(world, bot, other)) return true;
-  // A much weaker bot does not pick the fight.
-  if (bot.level + 4 < other.level) return false;
-  // High-level tanks leave a brand-new player alone. Peers nearby still can.
-  if (!other.bot && bot.level >= other.level + 6) return false;
-  // Low bots camped on their own spawn do not hunt a new player.
-  if (!other.bot && other.level <= 6 && nursery(bot)) return false;
+  // A much stronger bot leaves a new tank alone unless that tank just shot it.
+  if (other.level < 6 && bot.level > other.level + 4) return false;
+  if (bot.level + 5 < other.level) return false;
+  return true;
+}
+function retaliating(world, bot, other) {
+  if (other.id !== bot.lastHit || world.time - bot.lastHitAt > 4) return false;
   return true;
 }
 
@@ -169,73 +171,106 @@ export function plan(world, bot) {
   const sniper = cls.fov >= 1.15;
   const style = styleOf(bot);
   const fightR = engageRange(bot);
-  const lookR = Math.max(fightR, seekRange(bot));
+  const econ = world.econ;
+  const hunter = !!(econ && econ.hunters && econ.hunters.indexOf(bot.id) >= 0);
+  const seeking = !!(econ && econ.seekers && econ.seekers.indexOf(bot.id) >= 0 && !hunter);
+  const focusId = hunter && econ && econ.bountyId ? econ.bountyId : seeking ? econ.seekerTarget : 0;
   let threat = null;
   let threatD = 1e18;
   const tanks = world.tanks;
   for (let i = 0; i < tanks.length; i++) {
     const o = tanks[i];
     if (!worthFighting(world, bot, o)) continue;
-    if (alreadyHunted(world, bot, o)) continue;
     const d = dist2(bot.x, bot.y, o.x, o.y);
-    if (d < threatD && d < lookR * lookR) {
+    if (focusId && o.id !== focusId && !retaliating(world, bot, o) && d > 280 * 280) continue;
+    if (d < threatD && d <= fightR * fightR) {
       threatD = d;
       threat = o;
     }
   }
-
-  if (world.time > (ai.errAt || 0)) {
-    const wobble = style === 'farmer' ? 0.34 : style === 'cautious' ? 0.26 : 0.22;
-    ai.aimErr = (Math.random() - 0.5) * wobble;
-    ai.errAt = world.time + 0.4 + Math.random() * 0.35;
+  const resting = ai.restUntil && world.time < ai.restUntil;
+  if (resting && !(threat && threatD <= 420 * 420)) {
+    threat = null;
   }
 
-  const hurtLine = ram ? 0.22 : style === 'cautious' ? 0.5 : style === 'farmer' ? 0.3 : 0.34;
-  if (threat && bot.hp < bot.maxHp * hurtLine) {
+  if (world.time > (ai.errAt || 0)) {
+    const wobble = style === 'farmer' ? 0.18 : style === 'cautious' ? 0.12 : 0.07;
+    ai.aimErr = (Math.random() - 0.5) * wobble;
+    ai.errAt = world.time + 0.45 + Math.random() * 0.3;
+  }
+
+  const hurtLine = ram ? 0.24 : style === 'cautious' ? 0.5 : style === 'farmer' ? 0.32 : 0.36;
+  let cooled = false;
+  const still = (inRange) => {
+    if (!inRange || cooled) return !cooled;
+    if (!ai.fightStart) ai.fightStart = world.time;
+    if (world.time - ai.fightStart > 8) {
+      ai.fightStart = 0;
+      ai.restUntil = world.time + 14;
+      cooled = true;
+      return false;
+    }
+    return true;
+  };
+  if (threat && threatD <= fightR * fightR && bot.hp < bot.maxHp * hurtLine) {
     ai.mode = 'flee';
-    ai.tx = bot.x + (bot.x - threat.x);
-    ai.ty = bot.y + (bot.y - threat.y);
+    ai.tx = bot.x + (bot.x - threat.x) * 1.2;
+    ai.ty = bot.y + (bot.y - threat.y) * 1.2;
     aimAt(bot, threat, ram);
-    ai.shoot = !ram && style !== 'farmer' && threatD < fightR * fightR;
-    return;
+    ai.shoot = !ram && threatD < fightR * fightR && otherReady(world, bot, threat) && openingVolley(ai, threat, world);
+    if (still(true)) return;
   }
 
   if (threat && threatD <= fightR * fightR) {
     ai.mode = 'hunt';
     const d = Math.sqrt(threatD) || 1;
-    const hold = ram ? bot.r * 0.15 : sniper ? 640 : cls.drones ? 460 : style === 'farmer' ? 300 : 430;
+    const hold = ram ? bot.r * 0.2 : style === 'cautious' ? 620 : sniper ? 560 : cls.drones ? 420 : 340;
     const nx = (threat.x - bot.x) / d;
     const ny = (threat.y - bot.y) / d;
     const strafe = ai.strafe > 0 ? 1 : -1;
-    ai.tx = threat.x - nx * hold + -ny * strafe * 150;
-    ai.ty = threat.y - ny * hold + nx * strafe * 150;
+    const side = style === 'cautious' ? 220 : 140;
+    ai.tx = threat.x - nx * hold + -ny * strafe * side;
+    ai.ty = threat.y - ny * hold + nx * strafe * side;
     aimAt(bot, threat, ram);
-    ai.shoot = true;
-    return;
+    ai.shoot = otherReady(world, bot, threat) && openingVolley(ai, threat, world);
+    if (still(true)) return;
   }
 
-  if (threat && lookR > fightR) {
+  if (threat && style === 'aggressive') {
     ai.mode = 'hunt';
     ai.tx = threat.x;
     ai.ty = threat.y;
     aimAt(bot, threat, ram);
-    ai.shoot = threatD < fightR * fightR;
-    return;
+    ai.shoot = false;
+    if (still(false)) return;
   }
 
-  const leader = findTank(world, world.econ && world.econ.leaderId);
-  const runaway = leader && leader.id !== bot.id && leader.bot && !sameSide(bot, leader)
-    && leader.score > Math.max(800, bot.score * 1.6) && bot.hp > bot.maxHp * 0.4
-    && style !== 'farmer' && bot.level >= 8;
-  if (runaway && dist2(bot.x, bot.y, leader.x, leader.y) < 2800 * 2800) {
+  const bounty = findTank(world, world.econ && world.econ.bountyId);
+  const quarry = (hunter && bounty) || (seeking ? findTank(world, world.econ.seekerTarget) : null);
+  if (quarry && quarry.id !== bot.id && canChase(world, bot, quarry)) {
     ai.mode = 'hunt';
-    ai.tx = leader.x;
-    ai.ty = leader.y;
-    aimAt(bot, leader, ram);
-    ai.shoot = dist2(bot.x, bot.y, leader.x, leader.y) < fightR * fightR;
-    return;
+    const d = Math.sqrt(dist2(bot.x, bot.y, quarry.x, quarry.y)) || 1;
+    if (style === 'cautious' && d < 900) {
+      const nx = (quarry.x - bot.x) / d;
+      const ny = (quarry.y - bot.y) / d;
+      const strafe = ai.strafe > 0 ? 1 : -1;
+      ai.tx = quarry.x - nx * 640 + -ny * strafe * 200;
+      ai.ty = quarry.y - ny * 640 + nx * strafe * 200;
+    } else {
+      ai.tx = quarry.x;
+      ai.ty = quarry.y;
+    }
+    aimAt(bot, quarry, ram);
+    ai.shoot = d < fightR && otherReady(world, bot, quarry) && openingVolley(ai, quarry, world);
+    if (bot.hp < bot.maxHp * hurtLine) {
+      ai.tx = bot.x + (bot.x - quarry.x);
+      ai.ty = bot.y + (bot.y - quarry.y);
+      ai.mode = 'flee';
+    }
+    if (!resting && !cooled && still(d < fightR)) return;
   }
 
+  ai.fightStart = 0;
   let best = null;
   let bestScore = -1e18;
   const shapes = world.shapes;
@@ -285,6 +320,19 @@ export function plan(world, bot) {
   ai.shoot = d < (sniper ? 1100 : 640);
 }
 
+function otherReady(world, bot, other) {
+  if (!other.bot && other.timeAlive < 20) return false;
+  return worthFighting(world, bot, other);
+}
+
+function openingVolley(ai, target, world) {
+  if (ai.volleyId !== target.id) {
+    ai.volleyId = target.id;
+    ai.windup = world.time + 0.4;
+  }
+  return world.time >= ai.windup;
+}
+
 function aimAt(bot, target, ram) {
   const ai = bot.ai;
   const lead = ram ? 0 : 0.28;
@@ -294,18 +342,6 @@ function aimAt(bot, target, ram) {
   const dist = Math.hypot(ax, ay) || 1;
   ai.aimX = bot.x + Math.cos(ang) * dist;
   ai.aimY = bot.y + Math.sin(ang) * dist;
-}
-
-function alreadyHunted(world, bot, other) {
-  const mine = dist2(bot.x, bot.y, other.x, other.y);
-  if (mine < 520 * 520) return false;
-  const tanks = world.tanks;
-  for (let i = 0; i < tanks.length; i++) {
-    const t = tanks[i];
-    if (!t.alive || !t.bot || t.id === bot.id || !t.ai || t.ai.mode !== 'hunt') continue;
-    if (dist2(t.x, t.y, other.x, other.y) < mine * 0.85) return true;
-  }
-  return false;
 }
 
 function bulletThreat(world, bot) {
@@ -345,7 +381,7 @@ export function steer(world, bot, dt) {
   }
 
   const shot = bulletThreat(world, bot);
-  if (shot && ai.mode !== 'flee') {
+  if (shot && ai.mode !== 'flee' && (world.tick + bot.id) % 3 !== 0) {
     const px = -shot.vy;
     const py = shot.vx;
     const pl = Math.hypot(px, py) || 1;

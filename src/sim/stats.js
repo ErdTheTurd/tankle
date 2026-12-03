@@ -5,8 +5,9 @@ export function xpNeeded(level) {
   if (level >= MAX_LEVEL) return Infinity;
   // Levels 3 through 8 stay gentle. The later climb still takes a few minutes.
   if (level <= 2) return 200 + level * 70;
-  if (level <= 8) return Math.round(260 + level * 42);
-  return Math.round(700 + level * 140);
+  if (level <= 5) return Math.round(260 + level * 42);
+  if (level <= 8) return Math.round((260 + level * 42) * 1.7);
+  return Math.round((700 + level * 140) * 1.72);
 }
 
 export function maxHealth(tank) {
