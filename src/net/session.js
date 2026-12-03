@@ -4,6 +4,20 @@ import { buildSnapshot } from './snapshot.js';
 
 let client = null;
 
+export async function disconnectRealtime() {
+  if (!client) return;
+  try {
+    await client.removeAllChannels();
+  } catch {
+    /* already closed */
+  }
+  try {
+    client.realtime.disconnect();
+  } catch {
+    /* already closed */
+  }
+}
+
 function supabase() {
   if (!client) {
     client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {

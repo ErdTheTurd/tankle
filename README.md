@@ -18,11 +18,12 @@ Open `http://localhost:8080/`. The root `index.html` uses relative paths and doe
 - **1–8** or the **+** on each row spends a stat point.
 - On a phone, the left stick moves and the right stick aims and fires.
 - **Individual** is free-for-all. **Red vs Blue** shares score with your side and turns friendly fire off.
+- **Online** joins a Realtime room. **Offline** is a local match against bots and does not open a connection.
 - Esc pauses a solo run.
 
-Your nickname is stored in `localStorage` under `tankle:nick` and nowhere else. There is no chat and no account.
+Your nickname is stored in `localStorage` under `tankle:nick`. The Online / Offline choice is stored under `tankle:link` as `online` or `offline`. Nothing else is stored. There is no chat and no account.
 
-If the live room cannot be reached, Tankle says so and starts a solo match against bots. Solo works with the network off.
+If Online cannot reach the live room, Tankle says so and starts that match offline against bots. While it is connecting, Roll out reads Connecting… and Play offline cancels the join. Choosing Offline never creates a client or a channel.
 
 ## Rooms
 

@@ -54,7 +54,7 @@ export const PAL = {
 };
 
 export const SHAPES = {
-  square: { sides: 4, r: 24, hp: 7, xp: 18, body: 6, hard: 4, spin: 0.35 },
+  square: { sides: 4, r: 24, hp: 7, xp: 22, body: 6, hard: 4, spin: 0.35 },
   triangle: { sides: 3, r: 28, hp: 22, xp: 46, body: 12, hard: 8, spin: 0.45 },
   pentagon: { sides: 5, r: 42, hp: 78, xp: 160, body: 20, hard: 14, spin: 0.22 },
   alpha: { sides: 5, r: 74, hp: 420, xp: 820, body: 30, hard: 24, spin: 0.14 },

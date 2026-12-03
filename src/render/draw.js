@@ -182,19 +182,14 @@ export function render(ctx, view, cam, dt, ui) {
       const col = COLORS[b.color] || COLORS[0];
       const px = sxOf(cam, b.x);
       const py = syOf(cam, b.y);
-      if (!reduce) {
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.55;
-        ctx.lineWidth = Math.max(2, b.r * scale * 0.85);
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px - b.vx * 0.04 * scale, py - b.vy * 0.04 * scale);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      const img = bodySprite(col, (b.id || 0) & 3, 0);
-      drawSprite(ctx, img, px, py, b.r * (160 / 58) * scale, 0);
+      const rad = Math.max(2.5, b.r * scale);
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.5, rad * 0.38);
+      ctx.strokeStyle = shade(col, 0.48);
+      ctx.stroke();
     }
 
     const drones = view.drones || [];
@@ -522,6 +517,7 @@ function drawHud(ctx, view, cam, ui) {
   const L = hudLayout(w, h);
   drawLeader(ctx, view, ui, w);
   drawMinimap(ctx, view, ui, L, w, h);
+  drawNet(ctx, ui, L, w);
   drawLevel(ctx, self, L, w, buttons);
   if (self) drawStats(ctx, self, L, buttons, ui);
   drawToggles(ctx, ui, L, w, buttons);
@@ -530,6 +526,21 @@ function drawHud(ctx, view, cam, ui) {
     buttons.push(b);
     chip(ctx, b.x, b.y, b.w, b.h, 'Pause');
   }
+}
+
+function drawNet(ctx, ui, L, w) {
+  const label = (ui.net && ui.net.label) || 'Offline';
+  const bw = label.length > 8 ? 124 : 88;
+  const bh = 28;
+  const phone = ui.touch || L.phone;
+  let y = ui.lobby && L.narrow ? 96 : 12;
+  let x = phone && y === 12 ? 84 : 12;
+  const leaderLeft = w - Math.min(L.narrow ? 168 : 250, w * 0.46) - 10;
+  if (x + bw > leaderLeft - 8) {
+    x = 12;
+    y += 42;
+  }
+  chip(ctx, x, y, bw, bh, label);
 }
 
 function chip(ctx, x, y, w, h, label) {
@@ -616,18 +627,7 @@ function drawStats(ctx, self, L, buttons, ui) {
   const top = L.statsTop;
   const short = L.short;
   const phone = L.phone;
-  if (L.narrow && !ui.statsOpen) {
-    const label = self.points > 0 ? self.points + ' pts' : 'Stats';
-    const tab = { id: 'stats-toggle', x: 10, y: L.toggleY, w: 92, h: L.toggleH };
-    buttons.push(tab);
-    chip(ctx, tab.x, tab.y, tab.w, tab.h, label);
-    return;
-  }
-  if (L.narrow) {
-    const tab = { id: 'stats-toggle', x: 10, y: top - 36, w: 72, h: 28 };
-    buttons.push(tab);
-    chip(ctx, tab.x, tab.y, tab.w, tab.h, 'Hide');
-  }
+  if (L.narrow && !ui.statsOpen) return;
   ctx.fillStyle = 'rgba(247,241,230,0.92)';
   ctx.strokeStyle = PAL.ink;
   ctx.lineWidth = 2.5;

@@ -9,6 +9,15 @@ const KEY_MOVE = {
   ArrowRight: [1, 0],
 };
 
+function statIndex(e) {
+  let n = -1;
+  if (e.code && e.code.startsWith('Digit')) n = Number(e.code.slice(5));
+  else if (e.code && e.code.startsWith('Numpad')) n = Number(e.code.slice(6));
+  else if (e.key >= '1' && e.key <= '8') n = Number(e.key);
+  if (n >= 1 && n <= 8) return n - 1;
+  return -1;
+}
+
 export function createInput(canvas) {
   const keys = new Set();
   const pointers = new Map();
@@ -23,6 +32,8 @@ export function createInput(canvas) {
     L: { on: false, ox: 0, oy: 0, dx: 0, dy: 0, id: -1 },
     R: { on: false, ox: 0, oy: 0, dx: 0, dy: 0, id: -1 },
   };
+  const heldStatKeys = new Set();
+  const statQueue = [];
 
   const root = document.getElementById('sticks');
   const knobL = document.querySelector('#stick-l .knob');
@@ -45,6 +56,15 @@ export function createInput(canvas) {
 
   window.addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    const stat = statIndex(e);
+    if (stat >= 0) {
+      e.preventDefault();
+      const id = e.code || e.key;
+      if (e.repeat || heldStatKeys.has(id)) return;
+      heldStatKeys.add(id);
+      statQueue.push(stat);
+      return;
+    }
     if (e.repeat) return;
     keys.add(e.code);
     if (KEY_MOVE[e.code] || e.code === 'Space') e.preventDefault();
@@ -52,10 +72,12 @@ export function createInput(canvas) {
     if (e.code === 'KeyC') toggles.autoSpin = !toggles.autoSpin;
     if (e.code === 'Escape') edges.pause = true;
     if (e.code === 'Enter') edges.respawn = true;
-    const digit = e.code.startsWith('Digit') ? Number(e.code.slice(5)) : 0;
-    if (digit >= 1 && digit <= 8) edges.stat = digit - 1;
   });
-  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    const stat = statIndex(e);
+    if (stat >= 0) heldStatKeys.delete(e.code || e.key);
+  });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
@@ -120,6 +142,7 @@ export function createInput(canvas) {
   canvas.addEventListener('pointercancel', endPointer);
   window.addEventListener('blur', () => {
     keys.clear();
+    heldStatKeys.clear();
     mouse = false;
   });
 
@@ -189,8 +212,11 @@ export function createInput(canvas) {
       };
     },
     consume() {
+      const stats = statQueue.slice();
+      statQueue.length = 0;
       const out = {
-        stat: edges.stat,
+        stat: stats.length ? stats[0] : edges.stat,
+        stats,
         classId: edges.classId,
         respawn: edges.respawn,
         start: edges.start,

@@ -33,6 +33,7 @@ const classEl = document.getElementById('classes');
 const classGrid = document.getElementById('class-grid');
 const deathEl = document.getElementById('death');
 const pauseEl = document.getElementById('paused');
+const noteEl = document.getElementById('net-note');
 
 const buttons = [];
 const input = createInput(canvas);
@@ -41,6 +42,8 @@ input.setHudTest((x, y) => input.hit(buttons, x, y));
 let dpr = 1;
 let cam = makeCamera(innerWidth, innerHeight);
 let mode = 'ffa';
+let link = 'online';
+let fellBack = false;
 let netMode = 'solo';
 let screen = 'title';
 let world = null;
@@ -102,6 +105,32 @@ document.getElementById('mode-ffa').onclick = () => setMode('ffa');
 document.getElementById('mode-team').onclick = () => setMode('team');
 if (q.get('mode') === 'team') setMode('team');
 
+function readLink() {
+  try {
+    const saved = localStorage.getItem('tankle:link');
+    if (saved === 'online' || saved === 'offline') return saved;
+  } catch {
+    /* Storage can be blocked. The toggle still works for this visit. */
+  }
+  return 'online';
+}
+
+function setLink(next, persist) {
+  link = next === 'offline' ? 'offline' : 'online';
+  document.getElementById('link-on').setAttribute('aria-pressed', link === 'online' ? 'true' : 'false');
+  document.getElementById('link-off').setAttribute('aria-pressed', link === 'offline' ? 'true' : 'false');
+  if (!persist) return;
+  try {
+    localStorage.setItem('tankle:link', link);
+  } catch {
+    /* The choice still applies to this visit. */
+  }
+}
+
+setLink(q.has('solo') ? 'offline' : readLink(), false);
+document.getElementById('link-on').onclick = () => setLink('online', true);
+document.getElementById('link-off').onclick = () => setLink('offline', true);
+
 function showNotice(text) {
   noticeEl.hidden = !text;
   noticeEl.textContent = text || '';
@@ -133,20 +162,34 @@ function startSolo(kind, name) {
   if (q.has('debug')) expose();
 }
 
-async function startOnline(kind, name) {
+async function startOnline(kind, name, stillWanted) {
   const roomForce = Number(q.get('room')) || 0;
   const { RoomSession } = await import('./net/session.js');
   const { Mirror } = await import('./net/mirror.js');
-  session = new RoomSession();
-  mirror = new Mirror(session.sid);
-  mySid = session.sid;
-  session.onPresence = (info) => onPresence(info);
-  session.onLobby = (msg) => onLobby(msg);
-  session.onSnapshot = (msg, now) => {
-    if (mirror) mirror.apply(msg, now);
+  const room = new RoomSession();
+  const view = new Mirror(room.sid);
+  room.onPresence = (info) => {
+    if (session === room) onPresence(info);
   };
-  await session.join(name, kind, roomForce);
-  if (session.isHost) ensureHost(true);
+  room.onLobby = (msg) => {
+    if (session === room) onLobby(msg);
+  };
+  room.onSnapshot = (msg, now) => {
+    if (session === room && mirror) mirror.apply(msg, now);
+  };
+  await room.join(name, kind, roomForce);
+  if (stillWanted && !stillWanted()) {
+    try {
+      await room.leave();
+    } catch {
+      /* already cancelled */
+    }
+    return false;
+  }
+  session = room;
+  mirror = view;
+  mySid = room.sid;
+  if (room.isHost) ensureHost(true);
   else netMode = 'client';
   screen = 'play';
   paused = false;
@@ -155,6 +198,7 @@ async function startOnline(kind, name) {
   titleEl.hidden = true;
   resetFx();
   if (q.has('debug')) expose();
+  return true;
 }
 
 function ensureHost(fresh) {
@@ -233,25 +277,79 @@ function paintLobby() {
   lobbyText.textContent = who + ' · ' + secs + 's';
 }
 
-document.getElementById('play').onclick = () => {
-  const name = nick();
-  document.getElementById('play').disabled = true;
-  const go = async () => {
-    if (q.has('solo') || !navigator.onLine) {
-      startSolo(mode, name);
-      return;
-    }
+const playBtn = document.getElementById('play');
+const offlineBtn = document.getElementById('play-offline');
+let joinGen = 0;
+
+function setConnecting(on) {
+  playBtn.disabled = on;
+  playBtn.textContent = on ? 'Connecting…' : 'Roll out';
+  playBtn.setAttribute('aria-busy', on ? 'true' : 'false');
+  offlineBtn.hidden = !on;
+}
+
+async function abandonRoom() {
+  const pending = session;
+  session = null;
+  mirror = null;
+  if (pending) {
     try {
-      await startOnline(mode, name);
+      await pending.leave();
+    } catch {
+      /* The room was already gone. */
+    }
+  }
+  try {
+    const { disconnectRealtime } = await import('./net/session.js');
+    await disconnectRealtime();
+  } catch {
+    /* No client was opened. */
+  }
+}
+
+playBtn.onclick = () => {
+  const name = nick();
+  if (link !== 'online') {
+    fellBack = false;
+    noteEl.hidden = true;
+    showNotice('');
+    startSolo(mode, name);
+    return;
+  }
+  const gen = ++joinGen;
+  setConnecting(true);
+  const go = async () => {
+    try {
+      const ok = await startOnline(mode, name, () => gen === joinGen);
+      if (gen !== joinGen || !ok) return;
+      fellBack = false;
+      noteEl.hidden = true;
+      showNotice('');
     } catch (err) {
+      if (gen !== joinGen) return;
       console.warn(err);
-      showNotice('Solo run — the live room didn’t connect.');
+      await abandonRoom();
+      fellBack = true;
+      const msg = 'The live room didn’t connect. This match is offline.';
+      showNotice(msg);
+      noteEl.hidden = false;
+      noteEl.textContent = msg;
       startSolo(mode, name);
     }
   };
   go().finally(() => {
-    document.getElementById('play').disabled = false;
+    if (gen === joinGen) setConnecting(false);
   });
+};
+
+offlineBtn.onclick = () => {
+  joinGen += 1;
+  setConnecting(false);
+  fellBack = false;
+  noteEl.hidden = true;
+  showNotice('');
+  void abandonRoom();
+  startSolo(mode, nick());
 };
 
 document.getElementById('start-now').onclick = () => {
@@ -262,7 +360,32 @@ document.getElementById('resume').onclick = () => {
   paused = false;
   pauseEl.hidden = true;
 };
+const statsBtn = document.getElementById('stats-toggle');
+statsBtn.onclick = () => {
+  statsOpen = !statsOpen;
+  syncStatsButton(world ? playerBySid(world, mySid) : null);
+  statsBtn.blur();
+};
 document.getElementById('leave').onclick = () => leaveToTitle();
+
+function syncStatsButton(self) {
+  const show = screen === 'play' && innerWidth < 980;
+  statsBtn.hidden = !show;
+  if (!show) return;
+  if (statsOpen) {
+    statsBtn.textContent = 'Hide';
+    statsBtn.setAttribute('aria-label', 'Hide stat points');
+    statsBtn.setAttribute('aria-expanded', 'true');
+  } else if (self && self.points > 0) {
+    statsBtn.textContent = self.points + (self.points === 1 ? ' pt' : ' pts');
+    statsBtn.setAttribute('aria-label', 'Show stat points, ' + self.points + ' available');
+    statsBtn.setAttribute('aria-expanded', 'false');
+  } else {
+    statsBtn.textContent = 'Stats';
+    statsBtn.setAttribute('aria-label', 'Show stat points');
+    statsBtn.setAttribute('aria-expanded', 'false');
+  }
+}
 
 canvas.addEventListener(
   'pointerdown',
@@ -296,10 +419,13 @@ function leaveToTitle() {
   screen = 'title';
   paused = false;
   titleEl.hidden = false;
+  noteEl.hidden = true;
   lobbyEl.hidden = true;
   deathEl.hidden = true;
   pauseEl.hidden = true;
   classEl.hidden = true;
+  statsBtn.hidden = true;
+  statsBtn.blur();
   resetFx();
 }
 
@@ -315,13 +441,19 @@ function selfTank(view) {
 
 function applyEdges(edges, self) {
   const options = self ? pendingChoices(self) : [];
-  if (!classEl.hidden && edges.stat >= 0 && options[edges.stat]) {
-    edges.classId = options[edges.stat];
-    edges.stat = -1;
-  }
+  const stats = edges.stats && edges.stats.length ? edges.stats : (edges.stat >= 0 ? [edges.stat] : []);
+  for (let i = 0; i < stats.length; i++) {
+    const stat = stats[i];
+    if (!classEl.hidden && options[stat]) {
+      edges.classId = options[stat];
+      continue;
+    }
     if (netMode === 'solo' || netMode === 'host') {
+      if (world) upgradeStat(world, mySid, stat);
+    } else if (session) session.sendAction({ a: 'stat', i: stat });
+  }
+  if (netMode === 'solo' || netMode === 'host') {
     if (!world) return;
-    if (edges.stat >= 0) upgradeStat(world, mySid, edges.stat);
     if (edges.classId) upgradeClass(world, mySid, edges.classId);
     if (edges.respawn) {
       const tank = respawnHuman(world, mySid, nick());
@@ -334,7 +466,6 @@ function applyEdges(edges, self) {
       }
     }
   } else if (session) {
-    if (edges.stat >= 0) session.sendAction({ a: 'stat', i: edges.stat });
     if (edges.classId) session.sendAction({ a: 'class', id: edges.classId });
     if (edges.respawn) session.sendAction({ a: 'respawn' });
   }
@@ -509,9 +640,11 @@ function loop(now) {
     touch: input.touchMode || cam.w < 820,
     statsOpen,
     lobby: !lobbyEl.hidden,
+    net: netHud(),
   });
   syncClass(self);
   syncDeath(self);
+  syncStatsButton(self);
   if (session && session.phase === 'lobby') paintLobby();
   requestAnimationFrame(loop);
 }
@@ -536,6 +669,14 @@ function makeDeco() {
   return out;
 }
 
+function netHud() {
+  if (session && (netMode === 'host' || netMode === 'client')) {
+    const n = Math.max(1, session.present.size);
+    return { online: true, label: 'Online · ' + n };
+  }
+  return { online: false, label: 'Offline' };
+}
+
 function expose() {
   Object.defineProperty(window, '__tankle', {
     configurable: true,
@@ -550,6 +691,10 @@ function expose() {
         mode: netMode,
         sid: mySid,
         phase: session ? session.phase : 'solo',
+        fellBack,
+        link,
+        players: session ? session.present.size : 0,
+        cam: { x: cam.x, y: cam.y, scale: cam.scale, w: cam.w, h: cam.h },
         host: !!(session && session.isHost),
         room: session ? session.roomIndex : 0,
         sent: session ? session.sent : 0,
