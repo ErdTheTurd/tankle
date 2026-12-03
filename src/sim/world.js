@@ -63,6 +63,7 @@ export function createWorld(mode, opts) {
     waiting: new Set(),
     obituaries: new Map(),
     obitList: [],
+    revenge: new Map(),
     humanSlots: 1,
     teamScore: [0, 0],
     namesUsed: new Set(),
@@ -384,10 +385,17 @@ export function removeHuman(world, sid) {
 }
 
 export function respawnHuman(world, sid, name) {
+  const vendetta = world.revenge.get(sid);
+  world.revenge.delete(sid);
   world.obituaries.delete(sid);
   if (playerBySid(world, sid)) return playerBySid(world, sid);
   const team = world.teams.get(sid);
-  return spawnHuman(world, sid, name, team == null ? -1 : team);
+  const tank = spawnHuman(world, sid, name, team == null ? -1 : team);
+  if (tank && vendetta) {
+    tank.safeFrom = vendetta;
+    tank.safeUntil = world.time + 45;
+  }
+  return tank;
 }
 
 function spawnBot(world, level) {
@@ -581,8 +589,29 @@ function spawnBullet(world, tank, barrel) {
   tank.vx -= Math.cos(tank.angle + barrel.a) * rec;
   tank.vy -= Math.sin(tank.angle + barrel.a) * rec;
   world.bullets.push(b);
-  if (tank.protect > 0) tank.protect = 0;
+  if (tank.bot) {
+    if (tank.protect > 0) tank.protect = 0;
+  } else if (tank.protect > 0 && aimedAtTank(world, tank)) {
+    tank.protect = 0;
+  }
   return b;
+}
+
+function aimedAtTank(world, tank) {
+  const tanks = world.tanks;
+  for (let i = 0; i < tanks.length; i++) {
+    const o = tanks[i];
+    if (!o.alive || o.id === tank.id) continue;
+    if (tank.team >= 0 && o.team === tank.team) continue;
+    const dx = o.x - tank.x;
+    const dy = o.y - tank.y;
+    if (dx * dx + dy * dy > 1100 * 1100) continue;
+    let diff = Math.atan2(dy, dx) - tank.angle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    if (Math.abs(diff) < 0.5) return true;
+  }
+  return false;
 }
 
 function spawnTrapShot(world, tank, barrel) {
@@ -730,23 +759,39 @@ function refreshEconomy(world) {
   const median = scores.length ? scores[scores.length >> 1] : 0;
   const byTime = 8 + Math.floor(world.time / 22);
   const bountyId = bounty && bounty.score > 400 ? bounty.id : 0;
+  let humanTank = null;
+  for (let i = 0; i < tanks.length; i++) {
+    const t = tanks[i];
+    if (!t.alive || t.bot) continue;
+    if (!humanTank || t.score > humanTank.score) humanTank = t;
+  }
   const hunters = [];
-  if (bountyId) {
+  const seekers = [];
+  const consider = (list, target, limit) => {
+    if (!target) return;
     const cands = [];
     for (let i = 0; i < tanks.length; i++) {
       const t = tanks[i];
-      if (!t.alive || !t.bot || t.id === bountyId) continue;
-      if (bounty.team >= 0 && t.team === bounty.team) continue;
-      if (t.level + 5 < bounty.level) continue;
+      if (!t.alive || !t.bot || t.id === target.id) continue;
+      if (target.team >= 0 && t.team === target.team) continue;
+      if (target.level < 6 && t.level > target.level + 4) continue;
+      if (t.level + 5 < target.level) continue;
       const persona = t.persona;
       const style = persona === 'farm' ? 2 : persona === 'snipe' ? 1 : 0;
       if (style === 2 && t.level < 10) continue;
-      const dx = t.x - bounty.x;
-      const dy = t.y - bounty.y;
+      const dx = t.x - target.x;
+      const dy = t.y - target.y;
       cands.push({ id: t.id, style, d: dx * dx + dy * dy });
     }
-    cands.sort((a, b) => a.d - b.d || a.style - b.style);
-    for (let i = 0; i < cands.length && hunters.length < 2; i++) hunters.push(cands[i].id);
+    cands.sort((a, b) => {
+      const band = (d) => (d < 5000 * 5000 ? 0 : 1);
+      return band(a.d) - band(b.d) || a.style - b.style || a.d - b.d;
+    });
+    for (let i = 0; i < cands.length && list.length < limit; i++) list.push(cands[i].id);
+  };
+  if (bountyId) consider(hunters, bounty, 1);
+  if (humanTank && humanTank.id !== bountyId) {
+    consider(seekers, humanTank, 1);
   }
   world.econ = {
     humanScore,
@@ -755,6 +800,8 @@ function refreshEconomy(world) {
     leaderId: leader ? leader.id : 0,
     bountyId,
     hunters,
+    seekerTarget: humanTank ? humanTank.id : 0,
+    seekers,
     cap: Math.min(45, Math.max(byTime, humanLevel + 3, 12)),
   };
 }
@@ -877,6 +924,7 @@ function resolveDeaths(world) {
     }
     pushEvent(world, 'die', t.x, t.y, t.id, t.bot ? 1 : 0);
     if (!t.bot && t.sid) {
+      if (killer && killer.bot) world.revenge.set(t.sid, killer.id);
       world.waiting.add(t.sid);
       const note = {
         sid: t.sid,
