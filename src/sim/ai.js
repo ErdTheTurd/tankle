@@ -91,6 +91,13 @@ export function autoProgress(tank) {
   return changed;
 }
 
+function findTank(world, id) {
+  if (!id) return null;
+  const tanks = world.tanks;
+  for (let i = 0; i < tanks.length; i++) if (tanks[i].id === id && tanks[i].alive) return tanks[i];
+  return null;
+}
+
 function dist2(ax, ay, bx, by) {
   const dx = ax - bx;
   const dy = ay - by;
@@ -160,10 +167,21 @@ export function plan(world, bot) {
     return;
   }
 
+  const leader = findTank(world, world.econ && world.econ.leaderId);
+  const runaway = leader && leader.id !== bot.id && leader.bot && !sameSide(bot, leader)
+    && leader.score > Math.max(800, bot.score * 1.45) && bot.hp > bot.maxHp * 0.38;
+  if (runaway) {
+    const ld = dist2(bot.x, bot.y, leader.x, leader.y);
+    if (ld < 3400 * 3400) {
+      threat = leader;
+      threatD = ld;
+    }
+  }
   const payback = threat && retaliating(world, bot, threat);
   const peer = threat && threat.level >= bot.level - 2;
   const reach = bot.level >= 18 ? 880 * 880 : 240 * 240;
-  const chase = threat && ((payback && threatD < 340 * 340) || (peer && threatD < reach));
+  const huntingLeader = runaway && threat === leader;
+  const chase = threat && (huntingLeader || (payback && threatD < 340 * 340) || (peer && threatD < reach));
   if (chase) {
     ai.mode = 'hunt';
     const d = Math.sqrt(threatD) || 1;
@@ -177,6 +195,16 @@ export function plan(world, bot) {
     ai.aimX = threat.x + threat.vx * lead;
     ai.aimY = threat.y + threat.vy * lead;
     ai.shoot = true;
+    return;
+  }
+
+  if (runaway && bot.level >= 6 && (bot.persona === 'hunt' || bot.persona === 'snipe' || bot.score > leader.score * 0.45)) {
+    ai.mode = 'hunt';
+    ai.tx = leader.x;
+    ai.ty = leader.y;
+    ai.aimX = leader.x;
+    ai.aimY = leader.y;
+    ai.shoot = dist2(bot.x, bot.y, leader.x, leader.y) < 900 * 900;
     return;
   }
 

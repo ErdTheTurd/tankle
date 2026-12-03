@@ -34,11 +34,17 @@
         <button type="button" id="mode-ffa" aria-pressed="true">Individual</button>
         <button type="button" id="mode-team" aria-pressed="false">Red vs Blue</button>
       </div>
+      <div class="toggle" role="group" aria-label="Connection">
+        <button type="button" id="link-on" aria-pressed="true">Online</button>
+        <button type="button" id="link-off" aria-pressed="false">Offline</button>
+      </div>
       <button type="button" id="play" class="go">Roll out</button>
       <p class="help">WASD move · mouse aim · click fire · E auto · C spin · 1–8 stats</p>
       <p id="notice" class="notice" hidden></p>
     </div>
   </section>
+
+  <p id="net-note" class="net-note" hidden></p>
 
   <div id="lobby" class="banner" hidden>
     <p id="lobby-text">Match starts in 60s</p>
@@ -73,6 +79,8 @@
       <button type="button" id="leave" class="ghost">Title</button>
     </div>
   </section>
+
+  <button type="button" id="stats-toggle" class="stats-toggle" hidden aria-label="Show stat points" aria-expanded="false">Stats</button>
 
   <script type="module" src="src/main.js"></script>
 </body>

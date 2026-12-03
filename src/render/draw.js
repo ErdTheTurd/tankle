@@ -522,6 +522,7 @@ function drawHud(ctx, view, cam, ui) {
   const L = hudLayout(w, h);
   drawLeader(ctx, view, ui, w);
   drawMinimap(ctx, view, ui, L, w, h);
+  drawNet(ctx, ui, L);
   drawLevel(ctx, self, L, w, buttons);
   if (self) drawStats(ctx, self, L, buttons, ui);
   drawToggles(ctx, ui, L, w, buttons);
@@ -530,6 +531,16 @@ function drawHud(ctx, view, cam, ui) {
     buttons.push(b);
     chip(ctx, b.x, b.y, b.w, b.h, 'Pause');
   }
+}
+
+function drawNet(ctx, ui, L) {
+  const label = (ui.net && ui.net.label) || 'Offline';
+  const bw = label.length > 8 ? 124 : 88;
+  const bh = 28;
+  const phone = ui.touch || L.phone;
+  const y = ui.lobby && L.narrow ? 96 : 12;
+  const x = phone && y === 12 ? 84 : 12;
+  chip(ctx, x, y, bw, bh, label);
 }
 
 function chip(ctx, x, y, w, h, label) {
@@ -616,18 +627,7 @@ function drawStats(ctx, self, L, buttons, ui) {
   const top = L.statsTop;
   const short = L.short;
   const phone = L.phone;
-  if (L.narrow && !ui.statsOpen) {
-    const label = self.points > 0 ? self.points + ' pts' : 'Stats';
-    const tab = { id: 'stats-toggle', x: 10, y: L.toggleY, w: 92, h: L.toggleH };
-    buttons.push(tab);
-    chip(ctx, tab.x, tab.y, tab.w, tab.h, label);
-    return;
-  }
-  if (L.narrow) {
-    const tab = { id: 'stats-toggle', x: 10, y: top - 36, w: 72, h: 28 };
-    buttons.push(tab);
-    chip(ctx, tab.x, tab.y, tab.w, tab.h, 'Hide');
-  }
+  if (L.narrow && !ui.statsOpen) return;
   ctx.fillStyle = 'rgba(247,241,230,0.92)';
   ctx.strokeStyle = PAL.ink;
   ctx.lineWidth = 2.5;

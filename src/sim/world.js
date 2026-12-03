@@ -32,8 +32,8 @@ import {
 
 const QUOTA = [
   { key: 'square', kind: 'square', n: 1280, nest: false },
-  { key: 'triangle', kind: 'triangle', n: 460, nest: false },
-  { key: 'pentagon', kind: 'pentagon', n: 70, nest: false },
+  { key: 'triangle', kind: 'triangle', n: 620, nest: false },
+  { key: 'pentagon', kind: 'pentagon', n: 120, nest: false },
   { key: 'nest', kind: 'pentagon', n: 92, nest: true },
   { key: 'alpha', kind: 'alpha', n: 9, nest: true },
   { key: 'crag', kind: 'crag', n: 1, nest: true },
@@ -707,17 +707,58 @@ function moveDrones(world, dt) {
   }
 }
 
+function refreshEconomy(world) {
+  let humanScore = 0;
+  let humanLevel = 1;
+  const scores = [];
+  let leader = null;
+  const tanks = world.tanks;
+  for (let i = 0; i < tanks.length; i++) {
+    const t = tanks[i];
+    if (!t.alive) continue;
+    if (t.bot) {
+      scores.push(t.score);
+      if (!leader || t.score > leader.score) leader = t;
+    } else {
+      if (t.score > humanScore) humanScore = t.score;
+      if (t.level > humanLevel) humanLevel = t.level;
+    }
+  }
+  scores.sort((a, b) => a - b);
+  const median = scores.length ? scores[scores.length >> 1] : 0;
+  const byTime = 8 + Math.floor(world.time / 22);
+  world.econ = {
+    humanScore,
+    median,
+    humanLevel,
+    leaderId: leader ? leader.id : 0,
+    cap: Math.min(45, Math.max(byTime, humanLevel + 3, 12)),
+  };
+}
+
 function award(world, tank, amount, x, y) {
   if (!tank || !tank.alive || amount <= 0) return;
-  // Bots farm for themselves, but they should not lap a new player in the first minutes.
-  if (tank.bot) amount = Math.max(1, Math.round(amount * 0.1));
+  if (tank.bot) {
+    const econ = world.econ || { humanScore: 0, median: 0, cap: 16 };
+    const behind = econ.median > 200 && tank.score < econ.median * 0.7;
+    let scale = behind ? 1 : 0.78;
+    const humanCeil = Math.max(700, econ.humanScore * 1.15);
+    const packCeil = Math.max(900, econ.median * 2.4);
+    const ceiling = econ.median > 200 ? Math.min(humanCeil, packCeil) : humanCeil;
+    if (tank.score > ceiling) scale *= Math.max(0.05, 1.12 - tank.score / ceiling);
+    else if (tank.score > ceiling * 0.8) scale *= 0.42;
+    if (tank.level >= econ.cap) scale *= 0.05;
+    else if (tank.level >= econ.cap - 1) scale *= 0.35;
+    amount = Math.max(1, Math.round(amount * scale));
+  }
   tank.xp += amount;
   tank.score += amount;
   if (tank.team === TEAM_RED) world.teamScore[0] += amount;
   else if (tank.team === TEAM_BLUE) world.teamScore[1] += amount;
   pushEvent(world, 'xp', x, y, amount, tank.id);
   let leveled = false;
-  while (tank.level < 45 && tank.xp >= xpNeeded(tank.level)) {
+  const levelCap = tank.bot && world.econ ? world.econ.cap : 45;
+  while (tank.level < 45 && tank.level < levelCap && tank.xp >= xpNeeded(tank.level)) {
     tank.xp -= xpNeeded(tank.level);
     tank.level += 1;
     tank.points += 1;
@@ -905,27 +946,62 @@ function spawnShape(world, kind, nest, at) {
   world.shapes.push(s);
 }
 
+function midRingPoint(world) {
+  const cx = world.width * 0.5;
+  const cy = world.height * 0.5;
+  const a = Math.random() * Math.PI * 2;
+  const d = NEST_R * 1.12 + Math.random() * NEST_R * 1.55;
+  return {
+    x: Math.max(120, Math.min(world.width - 120, cx + Math.cos(a) * d)),
+    y: Math.max(120, Math.min(world.height - 120, cy + Math.sin(a) * d)),
+  };
+}
+
+function nearTankPoint(world) {
+  const tanks = world.tanks;
+  let n = 0;
+  for (let i = 0; i < tanks.length; i++) if (tanks[i].alive) n++;
+  if (!n) return null;
+  let pick = (Math.random() * n) | 0;
+  for (let i = 0; i < tanks.length; i++) {
+    if (!tanks[i].alive) continue;
+    if (pick === 0) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 200 + Math.random() * 700;
+      return {
+        x: Math.max(80, Math.min(world.width - 80, tanks[i].x + Math.cos(a) * d)),
+        y: Math.max(80, Math.min(world.height - 80, tanks[i].y + Math.sin(a) * d)),
+      };
+    }
+    pick--;
+  }
+  return null;
+}
+
 function placeShape(world, kind, nest) {
   const cx = world.width * 0.5;
   const cy = world.height * 0.5;
-  for (let i = 0; i < 16; i++) {
-    let x;
-    let y;
-    if (nest || kind === 'crag' || kind === 'alpha') {
-      const a = Math.random() * Math.PI * 2;
-      const d = Math.sqrt(Math.random()) * NEST_R * 0.9;
-      x = cx + Math.cos(a) * d;
-      y = cy + Math.sin(a) * d;
-    } else {
-      x = 70 + Math.random() * (world.width - 140);
-      y = 70 + Math.random() * (world.height - 140);
-      const dx = x - cx;
-      const dy = y - cy;
-      if (dx * dx + dy * dy < (NEST_R * 0.7) ** 2) continue;
-    }
+  if (nest || kind === 'crag' || kind === 'alpha') {
+    const a = Math.random() * Math.PI * 2;
+    const d = Math.sqrt(Math.random()) * NEST_R * 0.92;
+    return { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d };
+  }
+  const roll = Math.random();
+  const midBias = kind === 'pentagon' ? 0.72 : kind === 'triangle' ? 0.5 : 0.28;
+  if (roll < midBias) return midRingPoint(world);
+  if (roll < midBias + 0.4) {
+    const near = nearTankPoint(world);
+    if (near) return near;
+  }
+  for (let i = 0; i < 8; i++) {
+    const x = 80 + Math.random() * (world.width - 160);
+    const y = 80 + Math.random() * (world.height - 160);
+    const dx = x - cx;
+    const dy = y - cy;
+    if (dx * dx + dy * dy < (NEST_R * 0.85) ** 2) continue;
     return { x, y };
   }
-  return { x: cx + (nest ? 0 : NEST_R), y: cy };
+  return midRingPoint(world);
 }
 
 function tallyShapes(world) {
@@ -956,6 +1032,60 @@ function maintainShapes(world) {
       const delay = spec.kind === 'crag' ? 70 : spec.kind === 'alpha' ? 8 : 2.4;
       queueShape(world, spec.kind, spec.nest, delay);
       counts[spec.key] = (counts[spec.key] || 0) + 1;
+    }
+  }
+  reseedAroundTanks(world);
+}
+
+function reseedAroundTanks(world) {
+  const tanks = [];
+  const all = world.tanks;
+  for (let i = 0; i < all.length; i++) if (all[i].alive) tanks.push(all[i]);
+  if (!tanks.length) return;
+  const shapes = world.shapes;
+  let alive = 0;
+  for (let s = 0; s < shapes.length; s++) if (shapes[s].alive) alive++;
+  for (let i = 0; i < tanks.length; i++) {
+    const t = tanks[i];
+    let n = 0;
+    for (let s = 0; s < shapes.length; s++) {
+      const sh = shapes[s];
+      if (!sh.alive || sh.nest) continue;
+      const dx = sh.x - t.x;
+      const dy = sh.y - t.y;
+      if (dx * dx + dy * dy < 900 * 900) n++;
+    }
+    if (n >= 10) continue;
+    const pulls = n < 4 ? 4 : 2;
+    for (let pull = 0; pull < pulls; pull++) {
+      const roll = Math.random();
+      const kind = roll < 0.5 ? 'square' : roll < 0.82 ? 'triangle' : 'pentagon';
+      const a = Math.random() * Math.PI * 2;
+      const d = 320 + Math.random() * 460;
+      const x = Math.max(80, Math.min(world.width - 80, t.x + Math.cos(a) * d));
+      const y = Math.max(80, Math.min(world.height - 80, t.y + Math.sin(a) * d));
+      if (alive > 2500) {
+        let far = null;
+        let farD = 0;
+        for (let s = 0; s < shapes.length; s++) {
+          const sh = shapes[s];
+          if (!sh.alive || sh.nest || sh.form === 'alpha' || sh.form === 'crag') continue;
+          const dx = sh.x - t.x;
+          const dy = sh.y - t.y;
+          const dd = dx * dx + dy * dy;
+          if (dd > farD) {
+            farD = dd;
+            far = sh;
+          }
+        }
+        if (!far || farD < 900 * 900) break;
+        far.x = x;
+        far.y = y;
+        far.hp = far.maxHp;
+      } else {
+        spawnShape(world, kind, false, { x, y });
+        alive++;
+      }
     }
   }
 }
@@ -1259,6 +1389,7 @@ function updateTrapShots(world, dt) {
 export function step(world, dt, inputs) {
   world.tick += 1;
   world.time += dt;
+  if (!world.econ || (world.tick & 31) === 0) refreshEconomy(world);
   world._bounty = leaderId(world);
 
   const tanks = world.tanks;

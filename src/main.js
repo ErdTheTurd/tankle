@@ -33,6 +33,7 @@ const classEl = document.getElementById('classes');
 const classGrid = document.getElementById('class-grid');
 const deathEl = document.getElementById('death');
 const pauseEl = document.getElementById('paused');
+const noteEl = document.getElementById('net-note');
 
 const buttons = [];
 const input = createInput(canvas);
@@ -41,6 +42,8 @@ input.setHudTest((x, y) => input.hit(buttons, x, y));
 let dpr = 1;
 let cam = makeCamera(innerWidth, innerHeight);
 let mode = 'ffa';
+let link = 'online';
+let fellBack = false;
 let netMode = 'solo';
 let screen = 'title';
 let world = null;
@@ -101,6 +104,32 @@ function setMode(next) {
 document.getElementById('mode-ffa').onclick = () => setMode('ffa');
 document.getElementById('mode-team').onclick = () => setMode('team');
 if (q.get('mode') === 'team') setMode('team');
+
+function readLink() {
+  try {
+    const saved = localStorage.getItem('tankle:link');
+    if (saved === 'online' || saved === 'offline') return saved;
+  } catch {
+    /* Storage can be blocked. The toggle still works for this visit. */
+  }
+  return 'online';
+}
+
+function setLink(next, persist) {
+  link = next === 'offline' ? 'offline' : 'online';
+  document.getElementById('link-on').setAttribute('aria-pressed', link === 'online' ? 'true' : 'false');
+  document.getElementById('link-off').setAttribute('aria-pressed', link === 'offline' ? 'true' : 'false');
+  if (!persist) return;
+  try {
+    localStorage.setItem('tankle:link', link);
+  } catch {
+    /* The choice still applies to this visit. */
+  }
+}
+
+setLink(q.has('solo') ? 'offline' : readLink(), false);
+document.getElementById('link-on').onclick = () => setLink('online', true);
+document.getElementById('link-off').onclick = () => setLink('offline', true);
 
 function showNotice(text) {
   noticeEl.hidden = !text;
@@ -237,15 +266,40 @@ document.getElementById('play').onclick = () => {
   const name = nick();
   document.getElementById('play').disabled = true;
   const go = async () => {
-    if (q.has('solo') || !navigator.onLine) {
+    if (link !== 'online') {
+      fellBack = false;
+      noteEl.hidden = true;
+      showNotice('');
       startSolo(mode, name);
       return;
     }
     try {
       await startOnline(mode, name);
+      fellBack = false;
+      noteEl.hidden = true;
+      showNotice('');
     } catch (err) {
       console.warn(err);
-      showNotice('Solo run — the live room didn’t connect.');
+      if (session) {
+        try {
+          await session.leave();
+        } catch {
+          /* The room was already gone. */
+        }
+      }
+      try {
+        const { disconnectRealtime } = await import('./net/session.js');
+        await disconnectRealtime();
+      } catch {
+        /* No client was opened. */
+      }
+      session = null;
+      mirror = null;
+      fellBack = true;
+      const msg = 'The live room didn’t connect. This match is offline.';
+      showNotice(msg);
+      noteEl.hidden = false;
+      noteEl.textContent = msg;
       startSolo(mode, name);
     }
   };
@@ -262,7 +316,32 @@ document.getElementById('resume').onclick = () => {
   paused = false;
   pauseEl.hidden = true;
 };
+const statsBtn = document.getElementById('stats-toggle');
+statsBtn.onclick = () => {
+  statsOpen = !statsOpen;
+  syncStatsButton(world ? playerBySid(world, mySid) : null);
+  statsBtn.blur();
+};
 document.getElementById('leave').onclick = () => leaveToTitle();
+
+function syncStatsButton(self) {
+  const show = screen === 'play' && innerWidth < 980;
+  statsBtn.hidden = !show;
+  if (!show) return;
+  if (statsOpen) {
+    statsBtn.textContent = 'Hide';
+    statsBtn.setAttribute('aria-label', 'Hide stat points');
+    statsBtn.setAttribute('aria-expanded', 'true');
+  } else if (self && self.points > 0) {
+    statsBtn.textContent = self.points + (self.points === 1 ? ' pt' : ' pts');
+    statsBtn.setAttribute('aria-label', 'Show stat points, ' + self.points + ' available');
+    statsBtn.setAttribute('aria-expanded', 'false');
+  } else {
+    statsBtn.textContent = 'Stats';
+    statsBtn.setAttribute('aria-label', 'Show stat points');
+    statsBtn.setAttribute('aria-expanded', 'false');
+  }
+}
 
 canvas.addEventListener(
   'pointerdown',
@@ -296,6 +375,7 @@ function leaveToTitle() {
   screen = 'title';
   paused = false;
   titleEl.hidden = false;
+  noteEl.hidden = true;
   lobbyEl.hidden = true;
   deathEl.hidden = true;
   pauseEl.hidden = true;
@@ -315,13 +395,19 @@ function selfTank(view) {
 
 function applyEdges(edges, self) {
   const options = self ? pendingChoices(self) : [];
-  if (!classEl.hidden && edges.stat >= 0 && options[edges.stat]) {
-    edges.classId = options[edges.stat];
-    edges.stat = -1;
-  }
+  const stats = edges.stats && edges.stats.length ? edges.stats : (edges.stat >= 0 ? [edges.stat] : []);
+  for (let i = 0; i < stats.length; i++) {
+    const stat = stats[i];
+    if (!classEl.hidden && options[stat]) {
+      edges.classId = options[stat];
+      continue;
+    }
     if (netMode === 'solo' || netMode === 'host') {
+      if (world) upgradeStat(world, mySid, stat);
+    } else if (session) session.sendAction({ a: 'stat', i: stat });
+  }
+  if (netMode === 'solo' || netMode === 'host') {
     if (!world) return;
-    if (edges.stat >= 0) upgradeStat(world, mySid, edges.stat);
     if (edges.classId) upgradeClass(world, mySid, edges.classId);
     if (edges.respawn) {
       const tank = respawnHuman(world, mySid, nick());
@@ -334,7 +420,6 @@ function applyEdges(edges, self) {
       }
     }
   } else if (session) {
-    if (edges.stat >= 0) session.sendAction({ a: 'stat', i: edges.stat });
     if (edges.classId) session.sendAction({ a: 'class', id: edges.classId });
     if (edges.respawn) session.sendAction({ a: 'respawn' });
   }
@@ -509,9 +594,11 @@ function loop(now) {
     touch: input.touchMode || cam.w < 820,
     statsOpen,
     lobby: !lobbyEl.hidden,
+    net: netHud(),
   });
   syncClass(self);
   syncDeath(self);
+  syncStatsButton(self);
   if (session && session.phase === 'lobby') paintLobby();
   requestAnimationFrame(loop);
 }
@@ -536,6 +623,14 @@ function makeDeco() {
   return out;
 }
 
+function netHud() {
+  if (session && (netMode === 'host' || netMode === 'client')) {
+    const n = Math.max(1, session.present.size);
+    return { online: true, label: 'Online · ' + n };
+  }
+  return { online: false, label: 'Offline' };
+}
+
 function expose() {
   Object.defineProperty(window, '__tankle', {
     configurable: true,
@@ -550,6 +645,10 @@ function expose() {
         mode: netMode,
         sid: mySid,
         phase: session ? session.phase : 'solo',
+        fellBack,
+        link,
+        players: session ? session.present.size : 0,
+        cam: { x: cam.x, y: cam.y, scale: cam.scale, w: cam.w, h: cam.h },
         host: !!(session && session.isHost),
         room: session ? session.roomIndex : 0,
         sent: session ? session.sent : 0,
